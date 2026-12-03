@@ -235,7 +235,8 @@
       <span class="chip" id="aiRecStatus">Recording: starts with the interview</span>
     </div>
     <video id="aiCam" class="mvideo" autoplay playsinline muted style="max-width:320px"></video>
-    <p class="fine" id="aiListenStatus">The AI will ask the question out loud, then listen. Just speak — no typing.</p>
+    <p class="fine" id="aiListenStatus">The AI will ask the question out loud, then listen. Just speak — it knows when you are done.</p>
+    <p class="fine" id="aiCmdHint">Voice commands: say <b>repeat</b> to hear the question again · <b>stop</b> to interrupt · <b>next question</b> to move on.</p>
     <p class="fine" id="aiLastEvent">Proctor is watching throughout the interview.</p>
     <h2 id="aiQuestion">AI interviewer</h2>
     <div class="btnrow">
@@ -244,7 +245,7 @@
     </div>
     <textarea id="aiAnswer" rows="6" placeholder="Your spoken answer appears here as you talk."></textarea>
     <div class="btnrow">
-      <button type="button" class="btn btn-primary" id="btnAiSubmit">Done answering</button>
+      <button type="button" class="btn btn-primary hidden" id="btnAiSubmitFallback">Submit answer</button>
       <button type="button" class="btn btn-primary hidden" id="btnAiNext">Next question</button>
     </div>
     <div id="aiFeedback"></div>
@@ -1580,7 +1581,10 @@
     $('aiDetail').innerHTML = '';
     aiResults = []; aiIdx = 0;
     window.clearInterval(aiTimerInt);
-    if (aiListening) aiStopDictate();
+    window.clearInterval(aiSilenceInt);
+    window.clearTimeout(aiAdvanceTimer);
+    aiPhase = 'idle'; aiPaused = false;
+    aiStopRecog();
     try { speechSynthesis.cancel(); } catch (e) {}
     $('trainerCard').classList.remove('hidden');
     $('camStatus').textContent = '';
@@ -2168,56 +2172,228 @@
       { label: 'You verify your work live', words: ['verif', 'test'] } ],
       model: 'I already run a live production system with real users and real payments, end to end — building, deploying, debugging and verifying. I learn fast with AI tools, and I check my own work before calling it done.' }
   ];
-  var aiIdx = 0, aiResults = [], aiTimerInt = null, aiSeconds = 120, aiRecog = null, aiListening = false;
+  var aiIdx = 0, aiResults = [], aiTimerInt = null, aiSeconds = 120, aiRecog = null;
+  var aiPhase = 'idle'; // speaking | listening | feedback | coding | done
+  var aiPaused = false, aiRecogWanted = false, aiRecogRunning = false, aiFallback = false;
+  var aiFinalText = '', aiInterimText = '', aiHasSpoken = false, aiLastSpeechAt = 0;
+  var aiSilenceInt = null, aiAdvanceTimer = null, aiSpokenText = '', aiFeedbackText = '';
+  var aiSpeakToken = 0, aiCmdGuardUntil = 0;
+  var AI_SILENCE_MS = 2800, AI_SILENCE_INTERIM_MS = 5000, AI_ANSWER_SECONDS = 120;
+
+  function aiNorm(s) { return String(s || '').toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function aiWordList(s) { var n = aiNorm(s); return n ? n.split(' ') : []; }
+  function aiEchoOverlap(seg) {
+    var words = aiWordList(seg); if (!words.length) return 0;
+    var spoken = {}; aiWordList(aiSpokenText).forEach(function (w) { spoken[w] = true; });
+    var hit = 0; words.forEach(function (w) { if (spoken[w]) hit += 1; });
+    return hit / words.length;
+  }
+  function aiIsEcho(seg) {
+    var words = aiWordList(seg);
+    return words.length >= 2 && aiEchoOverlap(seg) >= 0.75;
+  }
+  function aiDetectCommand(seg) {
+    var n = aiNorm(seg); if (!n) return null;
+    var words = n.split(' '), wc = words.length;
+    var repeatPhrases = ['repeat', 'say again', 'ask again', 'question again', 'hear again', 'didnt hear', 'did not hear', 'not heard', 'couldnt hear', 'could not hear', 'cant hear', 'cannot hear', 'didnt understand', 'did not understand', 'not understand', 'what was the question', 'pardon'];
+    if (wc <= 9) { for (var i = 0; i < repeatPhrases.length; i++) { if (n.indexOf(repeatPhrases[i]) !== -1) return 'repeat'; } }
+    if (n.indexOf('next question') !== -1 && wc <= 7) return 'next';
+    if (wc <= 4 && words.indexOf('skip') !== -1) return 'next';
+    if (n === 'next') return 'next';
+    if (wc <= 4 && words.indexOf('stop') !== -1) return 'stop';
+    return null;
+  }
   function aiSpeak(text, onDone) {
+    aiSpokenText = text;
+    var token = ++aiSpeakToken;
+    var fired = false;
+    function done() { if (fired || token !== aiSpeakToken) return; fired = true; if (onDone) onDone(); }
     try {
-      if (!window.speechSynthesis) { if (onDone) onDone(); return; }
+      if (!window.speechSynthesis) { done(); return; }
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.rate = 0.95;
       var vs = speechSynthesis.getVoices().filter(function (v) { return /en[-_]IN/i.test(v.lang); });
       if (vs.length) u.voice = vs[0];
-      if (onDone) { u.onend = onDone; u.onerror = onDone; }
+      u.onend = done; u.onerror = done;
       speechSynthesis.speak(u);
-    } catch (e) { if (onDone) onDone(); }
+      var waited = 0;
+      (function safety() {
+        window.setTimeout(function () {
+          if (fired || token !== aiSpeakToken) return;
+          waited += 1000;
+          var still = false;
+          try { still = speechSynthesis.speaking || speechSynthesis.pending; } catch (e) {}
+          if (still && waited < 60000) { safety(); return; }
+          done();
+        }, 1000);
+      })();
+    } catch (e) { done(); }
   }
-  function aiStartDictate() {
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      $('aiAnswer').readOnly = false;
-      $('aiListenStatus').textContent = 'Voice typing is not supported in this browser, so typing is enabled as a fallback. Chrome supports speaking.';
+  function aiCancelSpeak() { aiSpeakToken += 1; try { speechSynthesis.cancel(); } catch (e) {} }
+  function aiSR() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+  function aiStartRecog() {
+    var SR = aiSR();
+    if (!SR) { aiEnterFallback(); return; }
+    aiRecogWanted = true;
+    if (aiPaused || aiRecogRunning) return;
+    if (!aiRecog) {
+      aiRecog = new SR();
+      aiRecog.lang = 'en-IN';
+      aiRecog.continuous = true;
+      aiRecog.interimResults = true;
+      aiRecog.onresult = aiOnResult;
+      aiRecog.onend = function () {
+        aiRecogRunning = false;
+        if (aiRecogWanted && !aiPaused && (aiPhase === 'speaking' || aiPhase === 'listening' || aiPhase === 'feedback')) {
+          window.setTimeout(aiStartRecog, 250);
+        }
+      };
+      aiRecog.onerror = function (e) {
+        if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) { aiRecogWanted = false; aiEnterFallback(); }
+      };
+    }
+    try { aiRecog.start(); aiRecogRunning = true; } catch (e) { aiRecogRunning = true; }
+  }
+  function aiStopRecog() {
+    aiRecogWanted = false;
+    if (aiRecog) { try { aiRecog.stop(); } catch (e) {} }
+    aiRecogRunning = false;
+  }
+  function aiEnterFallback() {
+    if (aiFallback) return;
+    aiFallback = true;
+    aiStopRecog();
+    $('aiAnswer').readOnly = false;
+    $('btnAiDictate').classList.add('hidden');
+    $('aiListenStatus').textContent = 'Voice listening is not available in this browser, so typing is enabled. Chrome supports speaking.';
+    if (aiPhase === 'listening') aiBeginListening(false);
+  }
+  function aiRenderAnswer() { $('aiAnswer').value = aiFinalText + aiInterimText; }
+  function aiOnResult(e) {
+    var interim = '';
+    for (var i = e.resultIndex; i < e.results.length; i++) {
+      var seg = e.results[i][0].transcript;
+      if (e.results[i].isFinal) { aiHandleSegment(seg, true); }
+      else { interim += seg; }
+    }
+    if (interim) {
+      aiInterimText = interim;
+      aiHandleSegment(interim, false);
+    }
+    aiRenderAnswer();
+  }
+  function aiHandleSegment(seg, isFinal) {
+    var text = String(seg || '').trim();
+    if (!text) return;
+    if (aiPhase === 'speaking' || aiPhase === 'feedback') {
+      var cmd = aiDetectCommand(text);
+      if (cmd && Date.now() >= aiCmdGuardUntil && !aiIsEcho(text)) { aiRunCommand(cmd); return; }
+      if (aiPhase === 'speaking' && !aiIsEcho(text) && aiWordList(text).length >= 3) {
+        aiBargeIn(isFinal ? text : '');
+        if (!isFinal) { aiInterimText = text; aiHasSpoken = true; aiLastSpeechAt = Date.now(); }
+        return;
+      }
       return;
     }
-    if (aiListening) return;
-    aiRecog = new SR();
-    aiRecog.lang = 'en-IN';
-    aiRecog.continuous = true;
-    aiRecog.interimResults = true;
-    aiRecog.onresult = function (e) {
-      var finalText = '';
-      for (var i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
-      }
-      if (finalText) $('aiAnswer').value += finalText;
-    };
-    aiRecog.onend = function () { if (aiListening) { try { aiRecog.start(); } catch (e) {} } };
-    aiRecog.onerror = function () {};
-    aiListening = true;
-    $('btnAiDictate').textContent = 'Pause listening';
-    $('aiListenStatus').textContent = 'Listening… speak your answer. Your words appear below.';
-    try { aiRecog.start(); } catch (e) {}
+    if (aiPhase !== 'listening' || aiPaused) return;
+    var cmd2 = aiDetectCommand(text);
+    if (cmd2 && (isFinal || cmd2 === 'repeat')) {
+      if (Date.now() < aiCmdGuardUntil) return;
+      aiRunCommand(cmd2);
+      return;
+    }
+    aiHasSpoken = true;
+    aiLastSpeechAt = Date.now();
+    if (isFinal) {
+      aiFinalText += text + ' ';
+      aiInterimText = '';
+    }
+  }
+  function aiRunCommand(cmd) {
+    aiCmdGuardUntil = Date.now() + 2500;
+    aiInterimText = '';
+    addLog('act', 'AI voice command heard: ' + cmd);
+    if (cmd === 'repeat') {
+      if (aiPhase === 'feedback') { aiSpeakFeedbackAgain(); }
+      else { aiRepeatQuestion(); }
+    } else if (cmd === 'stop') {
+      if (aiPhase === 'speaking') { aiBargeIn(''); }
+      else if (aiPhase === 'listening') { aiFinishAnswer(false); }
+      else if (aiPhase === 'feedback') { aiAdvance(); }
+    } else if (cmd === 'next') {
+      if (aiPhase === 'feedback') { aiAdvance(); }
+      else { aiFinishAnswer(false); }
+    }
+    aiRenderAnswer();
+  }
+  function aiBargeIn(seg) {
+    aiCancelSpeak();
+    aiBeginListening(false);
+    if (seg) { aiFinalText += seg + ' '; aiHasSpoken = true; aiLastSpeechAt = Date.now(); }
+    addLog('act', 'Candidate started speaking over the question; AI stopped and listened');
+    aiRenderAnswer();
+  }
+  function aiRepeatQuestion() {
+    aiCancelSpeak();
+    window.clearInterval(aiTimerInt); window.clearInterval(aiSilenceInt);
+    aiFinalText = ''; aiInterimText = ''; aiHasSpoken = false;
+    aiSeconds = AI_ANSWER_SECONDS; aiTimerTick();
+    aiPhase = 'speaking';
+    $('aiAnswer').disabled = false;
+    $('aiListenStatus').textContent = 'Repeating the question…';
+    aiStartRecog();
+    aiSpeak('Sure. ' + AI_QS[aiIdx].q, function () { if (aiPhase === 'speaking') aiBeginListening(true); });
+    addLog('act', 'AI repeated question ' + (aiIdx + 1) + ' on voice command');
+    aiRenderAnswer();
+  }
+  function aiBeginListening(resetTimer) {
+    aiPhase = 'listening';
+    if (resetTimer) aiSeconds = AI_ANSWER_SECONDS;
+    aiTimerTick();
+    aiLastSpeechAt = Date.now();
+    window.clearInterval(aiTimerInt);
+    aiTimerInt = window.setInterval(function () {
+      if (aiPhase !== 'listening' || aiPaused) return;
+      aiSeconds -= 1; aiTimerTick();
+      if (aiSeconds <= 0) aiFinishAnswer(true);
+    }, 1000);
+    window.clearInterval(aiSilenceInt);
+    aiSilenceInt = window.setInterval(aiSilenceCheck, 250);
+    if (aiFallback) {
+      $('aiListenStatus').textContent = 'Type your answer, then tap Submit answer.';
+      $('btnAiSubmitFallback').classList.remove('hidden');
+    } else if (aiPaused) {
+      $('aiListenStatus').textContent = 'Listening paused. Tap Resume listening to continue.';
+    } else {
+      $('aiListenStatus').textContent = 'Listening… just speak. I will know when you are done.';
+      aiStartRecog();
+    }
+  }
+  function aiSilenceCheck() {
+    if (aiPhase !== 'listening' || aiPaused || aiFallback) return;
+    if (!aiHasSpoken) return;
+    var silentFor = Date.now() - aiLastSpeechAt;
+    if (aiFinalText.trim() && silentFor >= AI_SILENCE_MS) { aiFinishAnswer(false); return; }
+    if (aiInterimText.trim() && silentFor >= AI_SILENCE_INTERIM_MS) {
+      aiFinalText += aiInterimText.trim() + ' ';
+      aiInterimText = '';
+      aiFinishAnswer(false);
+    }
   }
   function startAI() {
     phase = 'running';
     strikes = 0; lastStrikeAt = 0;
     aiIdx = 0; aiResults = [];
+    aiPhase = 'idle'; aiPaused = false; aiFallback = false;
+    aiFinalText = ''; aiInterimText = ''; aiHasSpoken = false;
     document.body.classList.add('testing');
     lastMotion = Date.now();
     testStartAt = new Date();
     $('aiCard').classList.remove('hidden');
     $('btnStart').classList.add('hidden');
     $('rec').style.display = 'block';
-    addLog('info', 'AI interview started. The AI asks, you answer, proctoring is live.');
+    addLog('info', 'AI interview started. The AI asks, you answer by speaking, proctoring is live.');
     enterFullscreen().then(function (ok) { if (ok) hadFullscreen = true; });
     startMonitors();
     startAnalysis();
@@ -2225,49 +2401,55 @@
     $('aiRecStatus').textContent = 'Recording: on (saves automatically at the end)';
     var ac = $('aiCam');
     if (camStream) { ac.srcObject = camStream; ac.play().catch(function () {}); }
-    if (window.SpeechRecognition || window.webkitSpeechRecognition) $('aiAnswer').readOnly = true;
+    $('aiAnswer').readOnly = !!aiSR();
+    $('btnAiDictate').classList.remove('hidden');
+    $('btnAiDictate').textContent = 'Pause listening';
+    $('btnAiSpeak').classList.remove('hidden');
     aiAsk();
     $('aiCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function aiAsk() {
     var item = AI_QS[aiIdx];
+    aiPhase = 'speaking';
+    aiFinalText = ''; aiInterimText = ''; aiHasSpoken = false;
+    aiSeconds = AI_ANSWER_SECONDS; aiTimerTick();
+    window.clearInterval(aiTimerInt); window.clearInterval(aiSilenceInt); window.clearTimeout(aiAdvanceTimer);
     $('aiProgress').textContent = 'Question ' + (aiIdx + 1) + ' of ' + AI_QS.length;
     $('aiQuestion').textContent = item.q;
     $('aiAnswer').value = '';
     $('aiAnswer').disabled = false;
     $('aiFeedback').innerHTML = '';
-    $('btnAiSubmit').classList.remove('hidden');
     $('btnAiNext').classList.add('hidden');
-    aiSeconds = 120;
-    aiTimerTick();
-    window.clearInterval(aiTimerInt);
-    aiTimerInt = window.setInterval(function () {
-      aiSeconds -= 1;
-      aiTimerTick();
-      if (aiSeconds <= 0) { window.clearInterval(aiTimerInt); aiCheck(true); }
-    }, 1000);
-    $('aiListenStatus').textContent = 'The AI is asking the question…';
-    aiSpeak('Question ' + (aiIdx + 1) + '. ' + item.q, function () { aiStartDictate(); });
+    $('btnAiSubmitFallback').classList.add('hidden');
+    $('aiListenStatus').textContent = 'The AI is asking the question… you can interrupt by speaking.';
+    aiStartRecog();
+    aiSpeak('Question ' + (aiIdx + 1) + '. ' + item.q, function () { if (aiPhase === 'speaking') aiBeginListening(true); });
     addLog('act', 'AI asked question ' + (aiIdx + 1));
   }
   function aiTimerTick() {
     var m = Math.floor(aiSeconds / 60), s = aiSeconds % 60;
     $('aiTimer').textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
-  function aiCheck(timedOut) {
+  function aiFinishAnswer(timedOut) {
+    if (aiPhase !== 'listening' && aiPhase !== 'speaking') return;
+    aiPhase = 'feedback';
+    aiCancelSpeak();
     window.clearInterval(aiTimerInt);
-    if (aiListening) aiStopDictate();
+    window.clearInterval(aiSilenceInt);
+    if (aiInterimText.trim()) { aiFinalText += aiInterimText.trim() + ' '; aiInterimText = ''; }
+    aiRenderAnswer();
     var item = AI_QS[aiIdx];
-    var text = $('aiAnswer').value.toLowerCase();
+    var answerText = aiFinalText;
+    var text = answerText.toLowerCase();
     var covered = [], missing = [];
     item.keys.forEach(function (k) {
       var hit = k.words.some(function (w) { return text.indexOf(w) !== -1; });
       (hit ? covered : missing).push(k.label);
     });
     var score = Math.round(100 * covered.length / item.keys.length);
-    aiResults.push({ q: item.q, answer: $('aiAnswer').value, covered: covered, missing: missing, score: score, model: item.model });
+    aiResults.push({ q: item.q, answer: answerText, covered: covered, missing: missing, score: score, model: item.model });
     $('aiAnswer').disabled = true;
-    $('btnAiSubmit').classList.add('hidden');
+    $('btnAiSubmitFallback').classList.add('hidden');
     $('btnAiNext').classList.remove('hidden');
     $('btnAiNext').textContent = aiIdx === AI_QS.length - 1 ? 'Go to coding round' : 'Next question';
     var fb = $('aiFeedback');
@@ -2288,19 +2470,53 @@
     var p3 = document.createElement('p');
     p3.innerHTML = '<b>Strong answer:</b> ' + item.model;
     fb.appendChild(p3);
-    addLog('act', 'AI checked answer ' + (aiIdx + 1) + ': ' + score + '%');
-    aiSpeak(score >= 75 ? 'Good answer. ' + score + ' percent of the key points covered.' : 'You covered ' + score + ' percent. Check the feedback for what was missing.');
+    addLog('act', 'AI checked answer ' + (aiIdx + 1) + ': ' + score + '%' + (timedOut ? ' (time up)' : ' (end of answer detected automatically)'));
+    $('aiListenStatus').textContent = 'Answer received. The AI is giving feedback… say "next question" anytime.';
+    aiFeedbackText = score >= 75 ? 'Good answer. ' + score + ' percent of the key points covered.' : 'You covered ' + score + ' percent. Check the feedback for what was missing.';
+    aiStartRecog();
+    aiSpeak(aiFeedbackText, function () {
+      if (aiPhase !== 'feedback') return;
+      $('aiListenStatus').textContent = 'Next question coming up… or say "next question" now.';
+      window.clearTimeout(aiAdvanceTimer);
+      aiAdvanceTimer = window.setTimeout(function () { if (aiPhase === 'feedback') aiAdvance(); }, 2500);
+    });
   }
-  function aiStopDictate() {
-    aiListening = false;
-    $('btnAiDictate').textContent = 'Start listening';
-    $('aiListenStatus').textContent = 'Listening paused. Tap Start listening to continue speaking.';
-    if (aiRecog) { try { aiRecog.stop(); } catch (e) {} }
+  function aiSpeakFeedbackAgain() {
+    aiCancelSpeak();
+    window.clearTimeout(aiAdvanceTimer);
+    aiSpeak(aiFeedbackText, function () {
+      if (aiPhase !== 'feedback') return;
+      window.clearTimeout(aiAdvanceTimer);
+      aiAdvanceTimer = window.setTimeout(function () { if (aiPhase === 'feedback') aiAdvance(); }, 2500);
+    });
+  }
+  function aiAdvance() {
+    window.clearTimeout(aiAdvanceTimer);
+    aiCancelSpeak();
+    aiIdx += 1;
+    if (aiIdx >= AI_QS.length) { aiCodingStage(); } else { aiAsk(); }
+  }
+  function aiTogglePause() {
+    if (aiFallback) return;
+    aiPaused = !aiPaused;
+    if (aiPaused) {
+      aiStopRecog();
+      $('btnAiDictate').textContent = 'Resume listening';
+      $('aiListenStatus').textContent = 'Listening paused. Tap Resume listening to continue.';
+    } else {
+      $('btnAiDictate').textContent = 'Pause listening';
+      aiLastSpeechAt = Date.now();
+      $('aiListenStatus').textContent = 'Listening… just speak. I will know when you are done.';
+      aiStartRecog();
+    }
   }
   function endAI(reason) {
+    aiPhase = 'done';
     window.clearInterval(aiTimerInt);
-    if (aiListening) aiStopDictate();
-    try { speechSynthesis.cancel(); } catch (e) {}
+    window.clearInterval(aiSilenceInt);
+    window.clearTimeout(aiAdvanceTimer);
+    aiStopRecog();
+    aiCancelSpeak();
     $('aiCard').classList.add('hidden');
     stopRecording();
     var avg = aiResults.length ? Math.round(aiResults.reduce(function (a, r) { return a + r.score; }, 0) / aiResults.length) : 0;
@@ -2368,12 +2584,12 @@
     $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   $('btnRoleAI').addEventListener('click', function () { chooseRole('ai'); });
-  $('btnAiSpeak').addEventListener('click', function () { aiStopDictate(); aiSpeak(AI_QS[aiIdx].q, function () { aiStartDictate(); }); });
-  $('btnAiSubmit').addEventListener('click', function () { aiCheck(false); });
-  $('btnAiNext').addEventListener('click', function () {
-    aiIdx += 1;
-    if (aiIdx >= AI_QS.length) { aiCodingStage(); } else { aiAsk(); }
+  $('btnAiSpeak').addEventListener('click', function () {
+    if (aiPhase === 'feedback') { aiSpeakFeedbackAgain(); }
+    else if (aiPhase === 'speaking' || aiPhase === 'listening') { aiRepeatQuestion(); }
   });
+  $('btnAiSubmitFallback').addEventListener('click', function () { aiFinishAnswer(false); });
+  $('btnAiNext').addEventListener('click', function () { aiAdvance(); });
   var AI_CODE = {
     task: 'Write a function summarizePayments(payments). It receives an array of payments, each like { amount: 200, status: "success" } or { amount: 50, status: "failed" }. Return an object { total, successCount, failedCount }: total is the sum of amounts of successful payments only; successCount and failedCount count successful and failed payments. Ignore invalid entries completely: an amount that is not a positive number, or a status that is neither "success" nor "failed". An empty array returns all zeros. This is the same kind of summary a data platform builds from payment records.',
     starter: 'function summarizePayments(payments) {\n  // your code here\n}\n',
@@ -2385,12 +2601,18 @@
     model: 'Loop once: skip entries whose amount is not a positive number or whose status is not success/failed; add success amounts to total and count both kinds. Return { total, successCount, failedCount }.'
   };
   function aiCodingStage() {
+    aiPhase = 'coding';
+    aiStopRecog();
+    window.clearInterval(aiSilenceInt);
+    window.clearTimeout(aiAdvanceTimer);
     $('aiProgress').textContent = 'Final round: coding';
     $('aiQuestion').textContent = 'Coding round';
     $('aiAnswer').classList.add('hidden');
-    $('btnAiSubmit').classList.add('hidden');
+    $('btnAiSubmitFallback').classList.add('hidden');
     $('btnAiNext').classList.add('hidden');
     $('btnAiDictate').classList.add('hidden');
+    $('btnAiSpeak').classList.add('hidden');
+    $('aiListenStatus').textContent = 'Coding round: type your code, run the tests, then submit.';
     $('aiFeedback').innerHTML = '';
     $('aiCoding').classList.remove('hidden');
     $('aiCodeTask').textContent = AI_CODE.task;
@@ -2453,9 +2675,7 @@
   }
   $('btnAiRun').addEventListener('click', function () { aiShowCodeResults(aiRunTests()); });
   $('btnAiCodeSubmit').addEventListener('click', function () { aiCodeSubmit(false); });
-  $('btnAiDictate').addEventListener('click', function () {
-    if (aiListening) { aiStopDictate(); } else { aiStartDictate(); }
-  });
+  $('btnAiDictate').addEventListener('click', function () { aiTogglePause(); });
 
   $('btnRoleCandidate').addEventListener('click', function () { chooseRole('candidate'); });
   $('btnRoleInterviewer').addEventListener('click', function () { chooseRole('interviewer'); });
