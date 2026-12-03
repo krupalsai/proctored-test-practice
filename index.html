@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice proctored test</title>
+<style>
+  :root {
+    --ink: #251f21; --ink2: #585254; --hair: #e5e2e3; --page: #ffffff; --bg: #f4f2f0;
+    --teal: #2f7a6a; --red: #d92b36; --dark: #171314;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 26px; margin: 8px 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; }
+  .sub { color: var(--ink2); margin: 0 0 8px; }
+  .card { background: var(--page); border: 1px solid var(--hair); border-radius: 12px; padding: 16px; margin: 14px 0; }
+  ol.rules { padding-left: 20px; margin: 10px 0; }
+  ol.rules li { margin: 8px 0; }
+  .note { background: #faf6ef; border: 1px solid #ece2cd; border-radius: 8px; padding: 12px 14px; margin: 12px 0; font-size: 14px; }
+  .note b { display: block; margin-bottom: 4px; }
+  .btn {
+    appearance: none; border: 1px solid var(--hair); background: var(--page); color: var(--ink);
+    border-radius: 6px; padding: 12px 18px; min-height: 44px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .btn:disabled { color: #a09b9c; cursor: default; }
+  .btn-primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn-primary:disabled { background: #c9c5c6; border-color: #c9c5c6; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+  .err { color: var(--red); font-size: 13px; word-break: break-word; margin: 6px 0; }
+  .medrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 12px 0; }
+  .videowrap { position: relative; border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; background: var(--dark); flex: 1 1 260px; max-width: 480px; }
+  video { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; }
+  .videohint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #b9adaf; font-size: 13px; text-align: center; padding: 24px; }
+  .rec { position: absolute; top: 10px; left: 10px; color: #fff; background: var(--red); font-size: 11px; font-weight: 700; letter-spacing: .08em; border-radius: 4px; padding: 3px 8px; animation: blink 1.6s ease-in-out infinite; display: none; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .refphoto { flex: 0 0 120px; text-align: center; display: none; }
+  .refphoto img { width: 120px; border-radius: 12px; border: 1px solid var(--hair); display: block; }
+  .reflabel { font-size: 12px; color: var(--ink2); margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; align-items: center; }
+  .chip { font-size: 12px; color: var(--ink2); border: 1px solid var(--hair); border-radius: 999px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 6px; background: var(--page); }
+  .chip.on { color: var(--teal); border-color: var(--teal); font-weight: 600; }
+  .chip.bad { color: var(--red); border-color: var(--red); font-weight: 600; }
+  .micbar { display: inline-block; width: 56px; height: 6px; border-radius: 3px; background: var(--hair); overflow: hidden; }
+  .micfill { display: block; height: 100%; width: 0; background: var(--teal); }
+  .testbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; background: var(--dark); color: #fff; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; }
+  .testbar .t { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .testbar .t.low { color: #ff8d94; }
+  .testbar .chip { background: transparent; border-color: #4a4145; color: #cfc7c9; }
+  .testbar .chip.bad { color: #ff8d94; border-color: #ff8d94; }
+  .warning { border: 1.5px solid var(--red); border-radius: 10px; padding: 16px; background: #fff; }
+  .warnoverlay { position: fixed; inset: 0; background: rgba(23,19,20,.55); z-index: 600; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .warnoverlay.hidden { display: none; }
+  .warnoverlay .warning { max-width: 460px; width: 100%; box-shadow: 0 18px 50px rgba(0,0,0,.3); margin: 0; }
+  .sumgrid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .sumcell { border: 1px solid var(--hair); border-radius: 8px; padding: 8px 10px; }
+  .sumcell b { display: block; font-size: 15px; margin-top: 2px; }
+  .sumcell span { font-size: 11px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+  .sumcell img { width: 100%; border-radius: 6px; border: 1px solid var(--hair); display: block; }
+  @media (max-width: 640px) { .sumgrid { grid-template-columns: 1fr 1fr; } }
+  .warning .wt { color: var(--red); font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+  .q { margin: 20px 0; }
+  .qt { font-weight: 600; margin-bottom: 8px; }
+  .opts { display: flex; flex-direction: column; gap: 8px; }
+  .opt { appearance: none; text-align: left; border: 1px solid var(--hair); background: var(--page); color: var(--ink); border-radius: 6px; padding: 12px 14px; min-height: 44px; font: inherit; font-size: 14px; cursor: pointer; }
+  .opt.chosen { border-color: var(--teal); color: var(--teal); font-weight: 600; }
+  .opt.right { border-color: var(--teal); color: var(--teal); font-weight: 600; }
+  .opt.wrong { border-color: var(--red); color: var(--red); }
+  .log { border-top: 1px solid var(--hair); }
+  .lrow { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--hair); font-size: 13px; color: var(--ink2); align-items: baseline; }
+  .lrow.flag { color: var(--red); }
+  .lrow.severe { color: var(--red); font-weight: 700; }
+  .lrow.ok { color: var(--teal); font-weight: 600; }
+  .ltime { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .lbody { flex: 1 1 auto; }
+  .snap { display: block; width: 120px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--hair); }
+  .hkbox { border: 2px dashed var(--hair); border-radius: 12px; padding: 20px 16px; text-align: center; cursor: text; outline: none; margin: 12px 0; background: #faf9f8; }
+  .hkbox:focus { border-color: var(--teal); background: #fff; }
+  .hkcombo { font-size: 26px; font-weight: 700; margin-bottom: 8px; }
+  .hkverdict { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 12px; margin-bottom: 8px; }
+  .hkverdict.bad { background: #fbe7e9; color: var(--red); }
+  .hkverdict.ok { background: #e3f0ec; color: var(--teal); }
+  .hkdoes { font-size: 14px; color: var(--ink2); max-width: 620px; margin: 0 auto; line-height: 1.45; }
+  .hktable { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  .hktable th, .hktable td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  .hktable th { font-size: 11px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+  .hktable tr.hkhi td { background: #fdf3e3; }
+  .srow { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--hair); font-size: 14px; }
+  .scount { font-weight: 700; color: var(--red); }
+  .hidden { display: none !important; }
+  .fine { font-size: 12.5px; color: var(--ink2); margin-top: 8px; }
+  body.testing .q, body.testing .opts { -webkit-user-select: none; user-select: none; }
+  .fsdemand { border: 1.5px solid var(--red); border-radius: 10px; padding: 14px 16px; margin: 14px 0; background: #fff; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .snapstrip { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .snapcell { text-align: center; }
+  .snapcell img { width: 96px; border-radius: 6px; border: 1px solid var(--hair); display: block; }
+  .snapt { font-size: 11px; color: var(--ink2); margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Practice proctored test</h1>
+  <p class="sub">Proctor-level checks, live flags. A safe practice copy of the proctored tests companies use (Mercer Mettl, Proctorio, Honorlock and similar): it watches your camera, mic, screen share, tabs and window focus the way real tools do, shows every flag as it happens, and auto-submits after 3 violations. Nothing is recorded or uploaded; everything runs on your device and closing the page clears it.</p>
+
+  <div class="card">
+    <h2 style="margin-top:0">How the real rules work here</h2>
+    <ol class="rules">
+      <li>Sit alone, face visible to the camera the whole time.</li>
+      <li>No phone, no second screen, no other apps or tabs. Every tab switch, alt-tab or fullscreen exit is a violation.</li>
+      <li>3 violations and the test auto-submits, like strict company tools. Mercer Mettl calls this "browsing tolerance".</li>
+      <li>Your camera is snapshotted every 60 seconds and at every flag, like the evidence a reviewer gets.</li>
+      <li>Copy, paste, right-click, PrintScreen, the Windows/Cmd key and shortcut combos (F5, F12, Ctrl+…, Alt+…) are blocked and flagged. Normal typing is never flagged. Try them live in the hotkey trainer below.</li>
+      <li>You have 10 minutes. The test submits itself when time runs out.</li>
+    </ol>
+    <div class="note"><b>What even this page cannot copy</b>Real tools add what no plain browser page can do: a lockdown browser app, ID card verification, a 360 room scan, gaze or looking-away detection, phone-in-frame detection, speaker counting and word detection in audio, and full video/screen recording reviewed by a human. No browser page can see the Alt+Tab keystroke itself or OS screenshots like Win+Shift+S; the focus violation and camera checks are what catch those, here and on the real tools. This page covers the browser-level checks and approximate camera/mic analysis. Rules and strike counts differ by company.</div>
+  </div>
+
+  <div class="card" id="trainerCard">
+    <h2 style="margin-top:0">Hotkey trainer</h2>
+    <p class="sub">Click the box and press any key or combo. You see instantly what it does and how real proctored tests treat it. The same rules apply during the practice test.</p>
+    <div class="hkbox" id="hkBox" tabindex="0">
+      <div id="hkHint" style="color:var(--ink2)">Click here, then press keys. Try Ctrl+C, F12, Ctrl+P, Alt+F4, or just type normally.</div>
+      <div id="hkRead" class="hidden">
+        <div class="hkcombo" id="hkCombo"></div>
+        <div class="hkverdict" id="hkVerdict"></div>
+        <div class="hkdoes" id="hkDoes"></div>
+      </div>
+    </div>
+    <table class="hktable">
+      <thead><tr><th>Keys</th><th>What it does</th><th>How real tools treat it</th><th>This page during the test</th></tr></thead>
+      <tbody id="hkTbody"></tbody>
+    </table>
+    <p class="fine">Sources: <a href="https://resources.mettl.com/wp-content/uploads/2021/04/Safe-Exam-Browser-Securing-Online-Exams-with-Navigation-Control.pdf" target="_blank" rel="noopener">Mercer Mettl Secure Browser</a>, <a href="https://www.utc.edu/sites/default/files/2020-09/Proctorio%20Faculty%20Guide.pdf" target="_blank" rel="noopener">Proctorio lock-down options (UTC faculty guide)</a>, <a href="https://safeexambrowser.org/windows/win_usermanual_en.html" target="_blank" rel="noopener">Safe Exam Browser manual</a>, <a href="https://support.respondus.com/hc/en-us/articles/4409595715611-Keyboard-Shortcuts-and-Respondus-LockDown-Browser" target="_blank" rel="noopener">Respondus LockDown Browser</a>.</p>
+  </div>
+
+  <div class="card" id="setupCard">
+    <h2 style="margin-top:0">System check</h2>
+    <p class="sub">Use a laptop for the full simulation. On a phone the camera and mic work but screen share usually does not.</p>
+    <div class="btnrow">
+      <button type="button" class="btn" id="btnCam">Allow camera + mic</button>
+      <button type="button" class="btn" id="btnScreen">Share screen</button>
+      <button type="button" class="btn" id="btnPhoto" disabled>Capture reference photo</button>
+    </div>
+    <div class="err" id="camStatus"></div>
+    <div class="err" id="screenStatus"></div>
+    <div class="medrow">
+      <div class="videowrap">
+        <video id="cam" muted playsinline autoplay></video>
+        <div class="videohint" id="videoHint">Your camera preview appears here, like the proctoring window on a real test.</div>
+        <div class="rec" id="rec">REC</div>
+      </div>
+      <div class="refphoto" id="refWrap">
+        <img id="refImg" alt="Reference photo captured at check-in">
+        <div class="reflabel">Check-in photo</div>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chipCam">Camera: off</span>
+      <span class="chip" id="chipMic">Mic: off</span>
+      <span class="chip" id="chipScreen">Screen: not shared</span>
+      <span class="chip hidden" id="chipMicLevel">Mic level <span class="micbar"><span class="micfill" id="micFill"></span></span></span>
+    </div>
+    <div class="btnrow">
+      <button type="button" class="btn btn-primary" id="btnStart" disabled>Camera + photo needed to start</button>
+    </div>
+  </div>
+
+  <div class="card hidden" id="testCard">
+    <div class="testbar">
+      <span class="t" id="timer">10:00</span>
+      <span class="chip" id="chipStrikes">Violations: 0/3</span>
+      <span class="chip" id="chipFlags">Flags: 0</span>
+    </div>
+    <div class="fsdemand hidden" id="fsDemand">
+      <div><b>Fullscreen exited.</b> Real tools keep the test in fullscreen the whole time.</div>
+      <button type="button" class="btn btn-primary" id="btnFsBack">Return to fullscreen</button>
+    </div>
+    <div id="quiz"></div>
+    <div class="btnrow">
+      <button type="button" class="btn btn-primary" id="btnSubmit" disabled>Answer all 6 to submit</button>
+    </div>
+  </div>
+
+  <div class="warnoverlay hidden" id="warnOverlay">
+    <div class="warning" id="warningBox">
+      <div class="wt" id="warningTitle">Warning</div>
+      <div id="warningText"></div>
+      <div class="btnrow"><button type="button" class="btn btn-primary" id="btnWarnOk">I understand, continue</button></div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="reportCard">
+    <h2 style="margin-top:0">Proctoring report</h2>
+    <p id="verdict"></p>
+    <div class="sumgrid" id="sumGrid"></div>
+    <div id="flagSummary"></div>
+    <div id="snapSection" class="hidden">
+      <p class="fine" style="margin-top:14px"><b>Routine camera snapshots</b>, taken every 60 seconds during the test (Mercer Mettl captures screen + camera snapshots on the same cadence):</p>
+      <div class="snapstrip" id="snapStrip"></div>
+    </div>
+    <div class="btnrow"><button type="button" class="btn btn-primary" id="btnAgain">Practice again</button></div>
+  </div>
+
+  <div class="card hidden" id="logCard">
+    <h2 style="margin-top:0" id="logTitle">Integrity log</h2>
+    <div class="log" id="log"></div>
+    <p class="fine">Newest first. Snapshots are captured at each flag, like the evidence a human reviewer gets. Everything stays on your device.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var QUESTIONS = [
+    { q: 'The average of 8, 12, 16, 20 and 24 is:', options: ['14', '15', '16', '18'], answer: 2 },
+    { q: '25% of 640 is:', options: ['150', '160', '170', '180'], answer: 1 },
+    { q: 'The average of the first 20 natural numbers is:', options: ['9.5', '10', '10.5', '11'], answer: 2 },
+    { q: 'A price is increased by 20%, then decreased by 20%. The final price is:', options: ['Same as before', '2% lower', '2% higher', '4% lower'], answer: 3 },
+    { q: 'The average of 5 numbers is 18. If the number 20 is removed, the average of the remaining 4 is:', options: ['17.5', '18', '18.5', '19'], answer: 0 },
+    { q: 'A shopkeeper marks an item 40% above cost and gives a 10% discount. The profit is:', options: ['26%', '30%', '24%', '28%'], answer: 0 }
+  ];
+  var LETTERS = ['A', 'B', 'C', 'D'];
+  var TEST_SECONDS = 600;
+  var MAX_STRIKES = 3;
+
+  var phase = 'setup';
+  var answers = {};
+  var secondsLeft = TEST_SECONDS;
+  var strikes = 0;
+  var flagCount = 0;
+  var camOn = false, micOn = false, screenOn = false, fsActive = false;
+  var camStream = null, screenStream = null, audioCtx = null;
+  var refPhoto = null;
+  var timerInt = null, analysisInt = null, devtoolsInt = null, snapInt = null;
+  var routineSnaps = [];
+  var hadFullscreen = false;
+  var lastActivity = 0, lastIdleFlag = 0;
+  var faceDetector = null;
+  try { if ('FaceDetector' in window) faceDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 5 }); } catch (e) { faceDetector = null; }
+  var prevFrame = null;
+  var lastMotion = 0, lastDarkFlag = 0, lastStillFlag = 0, lastFaceFlag = 0, lastAudioFlag = 0, lastDevtoolsFlag = 0;
+  var faceMissCount = 0, loudSince = 0;
+  var testStartAt = null, lastMouseLeft = 0, lastResizeFlag = 0, lastStrikeAt = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function stamp() { return new Date().toLocaleTimeString('en-IN', { hour12: false }); }
+
+  function addLog(kind, text) {
+    if (kind === 'flag' || kind === 'severe') flagCount++;
+    var snap = (kind === 'flag' || kind === 'severe') ? grabFrame() : null;
+    var log = $('log');
+    var row = document.createElement('div');
+    row.className = 'lrow ' + (kind === 'severe' ? 'severe' : kind === 'flag' ? 'flag' : kind === 'ok' ? 'ok' : '');
+    var t = document.createElement('span');
+    t.className = 'ltime';
+    t.textContent = stamp();
+    var b = document.createElement('span');
+    b.className = 'lbody';
+    b.textContent = (kind === 'severe' ? 'VIOLATION: ' : kind === 'flag' ? 'FLAG: ' : '') + text;
+    if (snap) {
+      var img = document.createElement('img');
+      img.className = 'snap';
+      img.src = snap;
+      img.alt = 'Webcam snapshot taken at this event';
+      b.appendChild(img);
+    }
+    row.appendChild(t);
+    row.appendChild(b);
+    log.insertBefore(row, log.firstChild);
+    $('logCard').classList.remove('hidden');
+    updateChips();
+  }
+
+  function grabFrame() {
+    var video = $('cam');
+    if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
+    try {
+      var c = document.createElement('canvas');
+      c.width = 320;
+      c.height = Math.round(320 * video.videoHeight / video.videoWidth) || 240;
+      var ctx = c.getContext('2d');
+      ctx.drawImage(video, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.6);
+    } catch (e) { return null; }
+  }
+
+  function updateChips() {
+    setChip($('chipCam'), 'Camera: ' + (camOn ? 'on' : 'off'), camOn, false);
+    setChip($('chipMic'), 'Mic: ' + (micOn ? 'on' : 'off'), micOn, false);
+    setChip($('chipScreen'), 'Screen: ' + (screenOn ? 'sharing' : 'not shared'), screenOn, false);
+    setChip($('chipStrikes'), 'Violations: ' + strikes + '/' + MAX_STRIKES, false, strikes > 0);
+    setChip($('chipFlags'), 'Flags: ' + flagCount, false, flagCount > 0);
+  }
+  function setChip(el, text, on, bad) {
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('on', !!on);
+    el.classList.toggle('bad', !!bad);
+  }
+
+  function strike(reason) {
+    if (phase !== 'running') return;
+    var nowMs = Date.now();
+    // One physical action (e.g. a tab switch) fires blur + visibilitychange together;
+    // count it once, the way real proctoring tools count one event.
+    if (nowMs - lastStrikeAt < 1500) {
+      addLog('info', reason + ' (same moment as the previous violation, counted once)');
+      return;
+    }
+    lastStrikeAt = nowMs;
+    strikes++;
+    addLog('severe', reason + ' (violation ' + strikes + ' of ' + MAX_STRIKES + ')');
+    updateChips();
+    if (strikes >= MAX_STRIKES) {
+      submit('Auto-submitted after ' + MAX_STRIKES + ' violations');
+    } else {
+      $('warningTitle').textContent = 'Warning ' + strikes + ' of ' + MAX_STRIKES;
+      $('warningText').textContent = reason + '. ' + (MAX_STRIKES - strikes) + ' violation' + (MAX_STRIKES - strikes === 1 ? '' : 's') + ' left before the test auto-submits.';
+      $('warnOverlay').classList.remove('hidden');
+      $('btnWarnOk').focus();
+    }
+  }
+
+  function startCamera() {
+    $('camStatus').textContent = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('camStatus').textContent = 'Camera and mic are not available in this browser. Open this file in Chrome or Edge.';
+      return Promise.resolve(false);
+    }
+    return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: { echoCancellation: true } }).then(function (stream) {
+      camStream = stream;
+      var video = $('cam');
+      video.srcObject = stream;
+      video.play().catch(function () {});
+      stream.getVideoTracks().forEach(function (t) {
+        t.addEventListener('ended', function () {
+          camOn = false; updateChips();
+          if (phase === 'running') strike('Camera turned off or disconnected');
+        });
+      });
+      stream.getAudioTracks().forEach(function (t) {
+        t.addEventListener('ended', function () {
+          micOn = false; updateChips();
+          if (phase === 'running') addLog('flag', 'Microphone disconnected during the test');
+        });
+      });
+      micOn = stream.getAudioTracks().length > 0;
+      if (micOn) setupMic(stream);
+      camOn = true;
+      $('videoHint').classList.add('hidden');
+      $('btnCam').disabled = true;
+      $('btnCam').textContent = micOn ? 'Camera + mic on' : 'Camera on';
+      $('btnPhoto').disabled = false;
+      addLog('ok', micOn ? 'Camera and microphone are on' : 'Camera is on (no mic found)');
+      updateChips();
+      updateStartButton();
+      return true;
+    }).catch(function (e) {
+      $('camStatus').textContent = 'Camera/mic blocked: ' + e.name + ': ' + e.message;
+      return false;
+    });
+  }
+
+  function setupMic(stream) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.resume().catch(function () {});
+      var src = audioCtx.createMediaStreamSource(stream);
+      var analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      src.connect(analyser);
+      var buf = new Uint8Array(analyser.fftSize);
+      $('chipMicLevel').classList.remove('hidden');
+      (function tick() {
+        if (!audioCtx) return;
+        analyser.getByteTimeDomainData(buf);
+        var sum = 0;
+        for (var i = 0; i < buf.length; i++) {
+          var v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        var rms = Math.sqrt(sum / buf.length);
+        $('micFill').style.width = Math.min(100, Math.round(rms * 600)) + '%';
+        var nowMs = Date.now();
+        if (rms > 0.05) {
+          if (loudSince === 0) loudSince = nowMs;
+          if (phase === 'running' && nowMs - loudSince > 1500 && nowMs - lastAudioFlag > 20000) {
+            lastAudioFlag = nowMs;
+            addLog('flag', 'Voice or loud noise picked up by the mic');
+          }
+        } else {
+          loudSince = 0;
+        }
+        requestAnimationFrame(tick);
+      })();
+    } catch (e) { micOn = false; }
+  }
+
+  function startScreen() {
+    $('screenStatus').textContent = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      $('screenStatus').textContent = 'Screen share is not supported on this device. Open this page on a laptop (Chrome or Edge) for the full simulation.';
+      return Promise.resolve(false);
+    }
+    return navigator.mediaDevices.getDisplayMedia({ video: true }).then(function (stream) {
+      screenStream = stream;
+      stream.getVideoTracks().forEach(function (t) {
+        t.addEventListener('ended', function () {
+          screenOn = false; updateChips();
+          if (phase === 'running') strike('Screen sharing stopped');
+        });
+      });
+      screenOn = true;
+      $('btnScreen').disabled = true;
+      $('btnScreen').textContent = 'Screen shared';
+      addLog('ok', 'Screen sharing is on');
+      updateChips();
+      updateStartButton();
+      return true;
+    }).catch(function (e) {
+      $('screenStatus').textContent = 'Screen share blocked: ' + e.name + ': ' + e.message;
+      return false;
+    });
+  }
+
+  function captureRefPhoto() {
+    var snap = grabFrame();
+    if (snap) {
+      refPhoto = snap;
+      $('refImg').src = snap;
+      $('refWrap').style.display = 'block';
+      $('btnPhoto').disabled = true;
+      $('btnPhoto').textContent = 'Photo captured';
+      addLog('ok', 'Reference photo captured, like the ID photo on a real test');
+      updateStartButton();
+    }
+  }
+
+  function screenSupported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  }
+
+  function updateStartButton() {
+    var missing = [];
+    if (!camOn) missing.push('camera');
+    if (!refPhoto) missing.push('photo');
+    if (screenSupported() && !screenOn) missing.push('screen share');
+    var ready = missing.length === 0;
+    $('btnStart').disabled = !ready;
+    $('btnStart').textContent = ready ? 'Start the test' : 'Needed: ' + missing.join(' + ');
+  }
+
+  function buildQuiz() {
+    var quiz = $('quiz');
+    quiz.innerHTML = '';
+    QUESTIONS.forEach(function (q, i) {
+      var qd = document.createElement('div');
+      qd.className = 'q';
+      var qt = document.createElement('div');
+      qt.className = 'qt';
+      qt.textContent = (i + 1) + '. ' + q.q;
+      qd.appendChild(qt);
+      var opts = document.createElement('div');
+      opts.className = 'opts';
+      q.options.forEach(function (opt, oi) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'opt';
+        b.textContent = LETTERS[oi] + ') ' + opt;
+        b.dataset.q = i;
+        b.dataset.o = oi;
+        b.addEventListener('click', function () {
+          if (phase !== 'running') return;
+          answers[i] = oi;
+          Array.prototype.forEach.call(opts.children, function (c) { c.classList.remove('chosen'); });
+          b.classList.add('chosen');
+          updateSubmitButton();
+        });
+        opts.appendChild(b);
+      });
+      qd.appendChild(opts);
+      quiz.appendChild(qd);
+    });
+  }
+
+  function updateSubmitButton() {
+    var n = Object.keys(answers).length;
+    $('btnSubmit').disabled = n !== QUESTIONS.length;
+    $('btnSubmit').textContent = n === QUESTIONS.length ? 'Submit test' : 'Answer all ' + QUESTIONS.length + ' to submit';
+  }
+
+  function enterFullscreen() {
+    var el = document.documentElement;
+    var req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) return Promise.resolve(false);
+    return req.call(el).then(function () { fsActive = true; return true; }).catch(function () { return false; });
+  }
+
+  function startTest() {
+    phase = 'running';
+    secondsLeft = TEST_SECONDS;
+    strikes = 0;
+    lastStrikeAt = 0;
+    document.body.classList.add('testing');
+    lastMotion = Date.now();
+    testStartAt = new Date();
+    $('testCard').classList.remove('hidden');
+    $('trainerCard').classList.add('hidden');
+    $('rec').style.display = 'block';
+    $('btnStart').classList.add('hidden');
+    addLog('info', 'Test started. Timer, strikes and monitoring are live.');
+    $('testCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    enterFullscreen().then(function (ok) {
+      if (ok) hadFullscreen = true;
+      addLog('info', ok ? 'Fullscreen on, like a real test' : 'Fullscreen did not start (browser blocked it). Real test sites force it, so leaving the page still counts here.');
+    });
+    startMonitors();
+    startTimer();
+    startAnalysis();
+  }
+
+  function startTimer() {
+    updateTimer();
+    timerInt = window.setInterval(function () {
+      secondsLeft--;
+      updateTimer();
+      if (secondsLeft === 60) addLog('info', 'One minute left. The test auto-submits when time runs out.');
+      if (secondsLeft <= 0) {
+        submit('Time up, auto-submitted');
+      }
+    }, 1000);
+  }
+  function updateTimer() {
+    var mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+    var ss = String(secondsLeft % 60).padStart(2, '0');
+    var t = $('timer');
+    t.textContent = mm + ':' + ss;
+    t.classList.toggle('low', secondsLeft <= 60);
+  }
+
+  function startMonitors() {
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('mouseout', onMouseOut, true);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('copy', onCopy, true);
+    document.addEventListener('paste', onPaste, true);
+    document.addEventListener('cut', onCut, true);
+    document.addEventListener('contextmenu', onMenu, true);
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keyup', onKeyUp, true);
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('dragstart', onDrag, true);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (evName) {
+      document.addEventListener(evName, onActivity, { capture: true, passive: true });
+    });
+    devtoolsInt = window.setInterval(function () {
+      var gap = (window.outerWidth - window.innerWidth > 160) || (window.outerHeight - window.innerHeight > 160);
+      var nowMs = Date.now();
+      if (gap && nowMs - lastDevtoolsFlag > 30000) {
+        lastDevtoolsFlag = nowMs;
+        addLog('flag', 'Developer tools or a large side panel looks open');
+      }
+    }, 2000);
+    snapInt = window.setInterval(function () {
+      if (phase !== 'running') return;
+      var s = grabFrame();
+      if (s) {
+        routineSnaps.push({ t: stamp(), src: s });
+        if (routineSnaps.length > 12) routineSnaps.shift();
+      }
+    }, 60000);
+  }
+  function stopMonitors() {
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
+    document.removeEventListener('mouseout', onMouseOut, true);
+    window.removeEventListener('resize', onResize);
+    document.removeEventListener('copy', onCopy, true);
+    document.removeEventListener('paste', onPaste, true);
+    document.removeEventListener('cut', onCut, true);
+    document.removeEventListener('contextmenu', onMenu, true);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keyup', onKeyUp, true);
+    document.removeEventListener('fullscreenchange', onFs);
+    document.removeEventListener('dragstart', onDrag, true);
+    window.removeEventListener('beforeunload', onBeforeUnload);
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('online', onOnline);
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (evName) {
+      document.removeEventListener(evName, onActivity, { capture: true, passive: true });
+    });
+    window.clearInterval(devtoolsInt);
+  }
+  function onVisibility() {
+    if (phase !== 'running') return;
+    if (document.hidden) strike('Tab or app switch: you left the test page');
+    else addLog('info', 'You came back to the test page');
+  }
+  function onBlur() { if (phase === 'running') strike('Window lost focus (alt-tab or another app)'); }
+  function onFocus() { if (phase === 'running') addLog('info', 'Window focus returned'); }
+  function onMouseOut(e) {
+    if (phase !== 'running' || e.relatedTarget) return;
+    var nowMs = Date.now();
+    if (nowMs - lastMouseLeft < 15000) return;
+    lastMouseLeft = nowMs;
+    addLog('flag', 'Cursor left the test window');
+  }
+  function onResize() {
+    if (phase !== 'running' || !hadFullscreen || !testStartAt) return;
+    var nowMs = Date.now();
+    if (nowMs - testStartAt.getTime() < 5000 || nowMs - lastResizeFlag < 30000) return;
+    lastResizeFlag = nowMs;
+    addLog('flag', 'Window resized or restored down during the test');
+  }
+  function blockEvt(label) {
+    return function (e) {
+      if (phase !== 'running') return;
+      e.preventDefault();
+      addLog('flag', label + ' attempt blocked');
+    };
+  }
+  var onCopy = blockEvt('Copy'), onPaste = blockEvt('Paste'), onCut = blockEvt('Cut'), onMenu = blockEvt('Right-click');
+  var onDrag = blockEvt('Drag');
+  var lastKeyFlag = {};
+  function keyThrottled(sig) {
+    var nowMs = Date.now();
+    if (lastKeyFlag[sig] && nowMs - lastKeyFlag[sig] < 3000) return true;
+    lastKeyFlag[sig] = nowMs;
+    return false;
+  }
+  function comboName(e) {
+    var parts = [];
+    if (e.ctrlKey) parts.push('Ctrl');
+    if (e.metaKey) parts.push('Cmd');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey) parts.push('Shift');
+    parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+    return parts.join('+');
+  }
+  // Hotkeys real proctoring tools block or flag, from Mercer Mettl, Proctorio, Safe Exam Browser and Respondus documentation.
+  var COMBO_REASONS = {
+    'Ctrl+C': 'copying is disabled', 'Cmd+C': 'copying is disabled',
+    'Ctrl+V': 'pasting is disabled', 'Cmd+V': 'pasting is disabled',
+    'Ctrl+X': 'cutting is disabled', 'Cmd+X': 'cutting is disabled',
+    'Ctrl+P': 'printing is disabled', 'Cmd+P': 'printing is disabled',
+    'Ctrl+S': 'saving the page is disabled', 'Cmd+S': 'saving the page is disabled',
+    'Ctrl+U': 'viewing page source is disabled', 'Cmd+Alt+U': 'viewing page source is disabled',
+    'Ctrl+F': 'in-page find is disabled', 'Cmd+F': 'in-page find is disabled',
+    'Ctrl+R': 'reloading is disabled', 'Cmd+R': 'reloading is disabled',
+    'Ctrl+Shift+R': 'reloading is disabled', 'Cmd+Shift+R': 'reloading is disabled',
+    'Ctrl+Shift+I': 'developer tools are disabled', 'Cmd+Alt+I': 'developer tools are disabled',
+    'Ctrl+Shift+J': 'developer tools are disabled', 'Cmd+Alt+J': 'developer tools are disabled',
+    'Ctrl+Shift+C': 'developer tools are disabled', 'Cmd+Alt+C': 'developer tools are disabled',
+    'Ctrl+Shift+T': 'reopening closed tabs is disabled', 'Cmd+Shift+T': 'reopening closed tabs is disabled',
+    'Alt+ArrowLeft': 'browser back is disabled', 'Alt+ArrowRight': 'browser forward is disabled',
+    'Cmd+ArrowLeft': 'browser back is disabled', 'Cmd+ArrowRight': 'browser forward is disabled',
+    'Alt+F4': 'closing the window is disabled',
+    'Ctrl+Q': 'quitting is disabled', 'Cmd+Q': 'quitting is disabled',
+    'Ctrl+Shift+Escape': 'the task manager is disabled', 'Ctrl+Escape': 'the Start menu is disabled',
+    'Cmd+Shift+3': 'screenshots are disabled', 'Cmd+Shift+4': 'screenshots are disabled', 'Cmd+Shift+5': 'screenshots are disabled',
+    'Cmd+Shift+S': 'the snipping screenshot shortcut is disabled'
+  };
+  function onKey(e) {
+    if (phase !== 'running') return;
+    var k = e.key || '';
+    var kl = k.toLowerCase();
+    if (k === 'Meta' || k === 'OS') {
+      if (!keyThrottled('meta')) addLog('flag', 'Windows/Cmd key pressed (leaves the test window)');
+      return;
+    }
+    if (k === 'PrintScreen') {
+      e.preventDefault();
+      if (!keyThrottled('prtscr')) addLog('flag', 'Screenshot attempt (PrintScreen)');
+      return;
+    }
+    if (k === 'F1' || k === 'F5' || k === 'F11' || k === 'F12') {
+      e.preventDefault();
+      var fname = { F1: 'Help key F1', F5: 'Reload key F5', F11: 'Fullscreen toggle F11', F12: 'Dev tools key F12' }[k];
+      if (!keyThrottled(k)) addLog('flag', fname + ' blocked (real tools disable it)');
+      return;
+    }
+    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10' && !e.ctrlKey && !e.altKey && !e.metaKey)) {
+      e.preventDefault();
+      if (!keyThrottled('ctxkey')) addLog('flag', 'Right-click menu key blocked (real tools disable the context menu)');
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      if (kl === 'shift' || kl === 'control' || kl === 'alt' || kl === 'meta') return; // bare modifier press
+      e.preventDefault();
+      var name = comboName(e);
+      var reason = COMBO_REASONS[name];
+      var reserved = ['t', 'w', 'n'].indexOf(kl) >= 0;
+      if (!keyThrottled(name)) addLog('flag', reserved
+        ? 'New tab/window shortcut ' + name + ' flagged (the browser may still open it; the focus violation catches it)'
+        : reason
+          ? 'Shortcut ' + name + ' blocked (' + reason + ')'
+          : 'Shortcut combo ' + name + ' blocked');
+    }
+    // Normal typing and bare Shift/Ctrl/Alt presses are never flagged.
+  }
+  // Hotkey trainer: live key explorer, backed by the same researched list.
+  var HK_ROWS = [
+    { id: 'r1', keys: 'Alt+Tab, Win+Tab', does: 'Switch to another app or window',
+      real: 'Lockdown browsers (Mercer Mettl Secure Browser, Safe Exam Browser) disable the app switcher. Browser tools like Proctorio cannot see the keystroke either, so they catch it as you leaving the test window.',
+      page: 'focus violation and a strike', names: ['Alt+Tab', 'Cmd+Tab'] },
+    { id: 'r2', keys: 'Win key, Cmd key', does: 'Open the Start menu and leave the test window',
+      real: 'Mettl blocks the Win key outright.',
+      page: 'flagged', names: ['Meta', 'OS'] },
+    { id: 'r3', keys: 'Alt+F4', does: 'Close the window',
+      real: 'Mettl and lockdown browsers block it.',
+      page: 'flagged (the OS may still close the window; no page can stop that)', names: ['Alt+F4'] },
+    { id: 'r4', keys: 'Esc', does: 'Leave fullscreen',
+      real: "Proctorio's Force Full Screen re-engages fullscreen and logs the exit.",
+      page: 'fullscreen-exit violation and a strike', names: ['Escape'] },
+    { id: 'r5', keys: 'PrintScreen', does: 'Screenshot the whole screen',
+      real: 'Mettl and lockdown browsers block it.',
+      page: 'flagged', names: ['PrintScreen'] },
+    { id: 'r6', keys: 'Win+Shift+S, Cmd+Shift+3/4/5', does: 'Snip or screenshot tools',
+      real: 'OS-level capture; lockdown browsers block it.',
+      page: 'flagged where the browser can see the combo; OS-only capture is what the camera and focus checks exist for', names: ['Cmd+Shift+3', 'Cmd+Shift+4', 'Cmd+Shift+5', 'Cmd+Shift+S'] },
+    { id: 'r7', keys: 'Ctrl+C, Ctrl+V, Ctrl+X (Cmd on Mac)', does: 'Copy, paste, cut',
+      real: "Proctorio's Disable Clipboard, Honorlock and Safe Exam Browser all block clipboard use.",
+      page: 'blocked and flagged', names: ['Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Cmd+C', 'Cmd+V', 'Cmd+X'] },
+    { id: 'r8', keys: 'Right-click, menu key, Shift+F10', does: 'Open the context menu',
+      real: "Proctorio's Disable Right Click and Safe Exam Browser remove it.",
+      page: 'blocked and flagged', names: ['ContextMenu', 'Shift+F10'] },
+    { id: 'r9', keys: 'Ctrl+P', does: 'Print the page, a classic way to walk out with the questions',
+      real: 'Mettl, Proctorio (Disable Printing) and Safe Exam Browser all block printing.',
+      page: 'blocked and flagged', names: ['Ctrl+P', 'Cmd+P'] },
+    { id: 'r10', keys: 'Ctrl+S, Ctrl+U, Ctrl+F', does: 'Save the page, view its source, find text',
+      real: 'Lockdown browsers strip these from the browser.',
+      page: 'blocked and flagged', names: ['Ctrl+S', 'Cmd+S', 'Ctrl+U', 'Cmd+Alt+U', 'Ctrl+F', 'Cmd+F'] },
+    { id: 'r11', keys: 'Ctrl+T, Ctrl+N, Ctrl+W (Cmd on Mac)', does: 'New tab, new window, close tab',
+      real: "Proctorio's No New Tabs and Close Open Tabs options exist exactly for these.",
+      page: 'flagged. Chrome reserves these combos, so it may still act; the focus violation catches it', names: ['Ctrl+T', 'Ctrl+N', 'Ctrl+W', 'Cmd+T', 'Cmd+N', 'Cmd+W'] },
+    { id: 'r12', keys: 'Ctrl+Shift+T', does: 'Reopen a closed tab',
+      real: 'Same family as the new-tab blocks above.',
+      page: 'flagged', names: ['Ctrl+Shift+T', 'Cmd+Shift+T'] },
+    { id: 'r13', keys: 'Ctrl+R, F5', does: 'Reload the page, which would restart the test',
+      real: 'Lockdown browsers remove or gate reload.',
+      page: 'blocked and flagged', names: ['Ctrl+R', 'Cmd+R', 'Ctrl+Shift+R', 'Cmd+Shift+R', 'F5'] },
+    { id: 'r14', keys: 'F12, Ctrl+Shift+I (Cmd+Alt+I on Mac)', does: 'Open developer tools',
+      real: 'Proctoring pages flag dev tools opening during an exam.',
+      page: 'blocked and flagged; an already-open dev-tools panel is also caught on a timer', names: ['F12', 'Ctrl+Shift+I', 'Cmd+Alt+I', 'Ctrl+Shift+J', 'Cmd+Alt+J', 'Ctrl+Shift+C', 'Cmd+Alt+C'] },
+    { id: 'r15', keys: 'F1', does: 'Open help',
+      real: 'Mettl blocks F1.',
+      page: 'blocked and flagged', names: ['F1'] },
+    { id: 'r16', keys: 'Ctrl+Shift+Esc, Ctrl+Esc', does: 'Open Task Manager or the Start menu',
+      real: 'Safe Exam Browser disables the Windows security screen and taskbar for exactly this.',
+      page: 'flagged', names: ['Ctrl+Shift+Escape', 'Ctrl+Escape'] },
+    { id: 'r17', keys: 'Alt+Left, Alt+Right', does: 'Browser back and forward, which would leave the test',
+      real: 'Lockdown browsers remove navigation.',
+      page: 'blocked and flagged', names: ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Cmd+ArrowLeft', 'Cmd+ArrowRight'] },
+    { id: 'r18', keys: 'Ctrl+Q, Cmd+Q', does: 'Quit the browser',
+      real: "Safe Exam Browser's own quit shortcut; quitting mid-exam ends the attempt.",
+      page: 'flagged', names: ['Ctrl+Q', 'Cmd+Q'] },
+    { id: 'r19', keys: 'Letters, numbers, arrows, bare Shift/Ctrl/Alt', does: 'Normal typing, your answers',
+      real: 'Never flagged by real tools.',
+      page: 'never flagged', names: [] }
+  ];
+  var HK_LOOKUP = {};
+  HK_ROWS.forEach(function (row) { row.names.forEach(function (n) { HK_LOOKUP[n] = row.id; }); });
+
+  function buildHkTable() {
+    var tb = $('hkTbody');
+    HK_ROWS.forEach(function (row) {
+      var tr = document.createElement('tr');
+      tr.id = 'hkrow-' + row.id;
+      [row.keys, row.does, row.real, row.page].forEach(function (txt) {
+        var td = document.createElement('td');
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+  }
+
+  var hkHi = null, hkFocused = false;
+  function hkShow(combo, ok, text, rowId) {
+    $('hkHint').classList.add('hidden');
+    $('hkRead').classList.remove('hidden');
+    $('hkCombo').textContent = combo;
+    var v = $('hkVerdict');
+    v.textContent = ok ? 'Safe, not flagged' : 'Blocked or flagged by real tools';
+    v.className = 'hkverdict ' + (ok ? 'ok' : 'bad');
+    $('hkDoes').textContent = text;
+    if (hkHi) hkHi.classList.remove('hkhi');
+    hkHi = null;
+    if (rowId) {
+      var tr = $('hkrow-' + rowId);
+      if (tr) { tr.classList.add('hkhi'); hkHi = tr; }
+    }
+  }
+
+  function trainerKey(e) {
+    var k = e.key || '';
+    var kl = k.toLowerCase();
+    var hasMod = e.ctrlKey || e.metaKey || e.altKey;
+    var name = hasMod ? comboName(e) : (e.shiftKey && k === 'F10' ? 'Shift+F10' : k);
+    var rowId = HK_LOOKUP[name];
+    if (rowId) {
+      var row = HK_ROWS.filter(function (r) { return r.id === rowId; })[0];
+      hkShow(name, false, row.does + '. ' + row.real + ' During the practice test: ' + row.page + '.', rowId);
+      return;
+    }
+    if (kl === 'shift' || kl === 'control' || kl === 'alt' || kl === 'meta') {
+      hkShow(k, true, 'A bare ' + k + ' press does nothing on its own. Real tools do not flag it, and neither does the practice test.', 'r19');
+      return;
+    }
+    if (!hasMod) {
+      hkShow(name, true, 'Normal typing. Real proctored tests never flag this, and neither does the practice test.', 'r19');
+      return;
+    }
+    hkShow(name, false, 'A Ctrl/Cmd/Alt combo. Most real tools block or flag every combo like this, known or not, and the practice test flags it too.', null);
+  }
+
+  function onKeyUp(e) {
+    if (phase !== 'running') return;
+    if ((e.key || '') === 'PrintScreen' && !keyThrottled('prtscr')) addLog('flag', 'Screenshot attempt (PrintScreen)');
+  }
+  function onFs() {
+    fsActive = !!document.fullscreenElement;
+    if (!fsActive && phase === 'running') {
+      strike('Exited fullscreen');
+      if (hadFullscreen) $('fsDemand').classList.remove('hidden');
+    } else if (fsActive) {
+      $('fsDemand').classList.add('hidden');
+    }
+  }
+  function onBeforeUnload(e) {
+    if (phase !== 'running') return;
+    e.preventDefault();
+    e.returnValue = '';
+  }
+  function onOffline() { if (phase === 'running') addLog('flag', 'Internet connection lost during the test'); }
+  function onOnline() { if (phase === 'running') addLog('info', 'Internet connection back'); }
+  function onActivity() { lastActivity = Date.now(); }
+
+  function startAnalysis() {
+    if (!camOn) return;
+    var canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 36;
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    analysisInt = window.setInterval(function () {
+      var video = $('cam');
+      if (!video || video.readyState < 2 || video.videoWidth === 0) return;
+      try {
+        ctx.drawImage(video, 0, 0, 64, 36);
+        var data = ctx.getImageData(0, 0, 64, 36).data;
+        var n = data.length / 4;
+        var lum = 0, diff = 0, skin = 0;
+        if (!prevFrame) prevFrame = new Uint8ClampedArray(n);
+        for (var i = 0, j = 0; i < data.length; i += 4, j++) {
+          var r = data[i], g = data[i + 1], b = data[i + 2];
+          var l = 0.299 * r + 0.587 * g + 0.114 * b;
+          lum += l;
+          diff += Math.abs(l - prevFrame[j]);
+          var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && l > 40) skin++;
+          prevFrame[j] = l;
+        }
+        var avgLum = lum / n, avgDiff = diff / n, skinRatio = skin / n;
+        var nowMs = Date.now();
+        if (avgLum < 18 && nowMs - lastDarkFlag > 30000) {
+          lastDarkFlag = nowMs;
+          addLog('flag', 'Camera view is dark or covered');
+        }
+        if (nowMs - lastActivity > 180000 && nowMs - lastIdleFlag > 180000) {
+          lastIdleFlag = nowMs;
+          addLog('flag', 'No keyboard or mouse activity for 3 minutes');
+        }
+        if (faceDetector) {
+          detectFaces(video, skinRatio);
+        } else {
+          handleFaceCount(skinRatio < 0.02 ? 0 : 1, 'approximate check');
+        }
+        if (avgDiff > 4) lastMotion = nowMs;
+        if (nowMs - lastMotion > 45000 && nowMs - lastStillFlag > 60000) {
+          lastStillFlag = nowMs;
+          addLog('flag', 'No movement in front of the camera for 45 seconds');
+        }
+      } catch (e) { /* skip tick */ }
+    }, 5000);
+  }
+
+  var fdBusy = false;
+  function detectFaces(video, skinRatio) {
+    if (fdBusy) return;
+    fdBusy = true;
+    faceDetector.detect(video).then(function (faces) {
+      fdBusy = false;
+      handleFaceCount(faces.length, 'Face API');
+    }).catch(function () {
+      fdBusy = false;
+      handleFaceCount(skinRatio < 0.02 ? 0 : 1, 'approximate check');
+    });
+  }
+  function handleFaceCount(count, engine) {
+    var nowMs = Date.now();
+    if (count > 1 && nowMs - lastFaceFlag > 30000) {
+      lastFaceFlag = nowMs;
+      faceMissCount = 0;
+      addLog('flag', 'More than one face visible in the camera (' + engine + ')');
+      return;
+    }
+    if (count === 0) faceMissCount++;
+    else faceMissCount = 0;
+    if (faceMissCount >= 4 && nowMs - lastFaceFlag > 30000) {
+      lastFaceFlag = nowMs;
+      faceMissCount = 0;
+      addLog('flag', 'Face not clearly visible in the camera (' + engine + ')');
+    }
+  }
+
+  function stopStreams() {
+    if (camStream) camStream.getTracks().forEach(function (t) { t.stop(); });
+    if (screenStream) screenStream.getTracks().forEach(function (t) { t.stop(); });
+    camStream = null; screenStream = null;
+    if (audioCtx) { audioCtx.close().catch(function () {}); audioCtx = null; }
+    camOn = false; micOn = false; screenOn = false;
+    $('cam').srcObject = null;
+    $('rec').style.display = 'none';
+    $('chipMicLevel').classList.add('hidden');
+    updateChips();
+  }
+
+  function submit(reason) {
+    if (phase === 'done') return;
+    phase = 'done';
+    document.body.classList.remove('testing');
+    stopMonitors();
+    window.clearInterval(timerInt);
+    window.clearInterval(analysisInt);
+    window.clearInterval(snapInt);
+    document.body.classList.remove('testing');
+    $('warningBox').classList.add('hidden');
+    $('fsDemand').classList.add('hidden');
+    addLog('info', reason === 'You submitted' ? 'Test submitted. Capture stopped.' : reason + '. Capture stopped.');
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    stopStreams();
+    showReport(reason);
+  }
+
+  function showReport(reason) {
+    var score = QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
+    // Reveal right/wrong on options.
+    Array.prototype.forEach.call(document.querySelectorAll('.opt'), function (b) {
+      var qi = +b.dataset.q, oi = +b.dataset.o;
+      b.disabled = true;
+      if (oi === QUESTIONS[qi].answer) b.classList.add('right');
+      else if (answers[qi] === oi) b.classList.add('wrong');
+    });
+    var verdict = reason + '. Score: ' + score + ' of ' + QUESTIONS.length + '. ';
+    if (flagCount === 0) verdict += 'No flags. This is exactly what a clean attempt looks like.';
+    else if (strikes >= MAX_STRIKES) verdict += 'This attempt would be rejected or sent for review on strict tools: it hit the violation limit.';
+    else if (flagCount <= 2) verdict += flagCount + ' flag' + (flagCount === 1 ? '' : 's') + '. Many tools warn here and note it for a human reviewer.';
+    else verdict += flagCount + ' flags. A reviewer would see every one of these with its time and snapshot.';
+    $('verdict').textContent = verdict;
+
+    var sg = $('sumGrid');
+    sg.innerHTML = '';
+    function sumCell(label, value) {
+      var c = document.createElement('div');
+      c.className = 'sumcell';
+      var s = document.createElement('span'); s.textContent = label;
+      c.appendChild(s);
+      if (value && value.nodeType) c.appendChild(value);
+      else { var b = document.createElement('b'); b.textContent = value; c.appendChild(b); }
+      sg.appendChild(c);
+    }
+    var endAt = new Date();
+    var usedSec = TEST_SECONDS - secondsLeft;
+    var usedStr = String(Math.floor(usedSec / 60)).padStart(2, '0') + ':' + String(usedSec % 60).padStart(2, '0');
+    var integrity = strikes >= MAX_STRIKES ? 'Rejected, violation limit hit'
+      : strikes > 0 ? 'High suspicion, human review'
+      : flagCount > 2 ? 'Review suggested'
+      : flagCount > 0 ? 'Mostly clean, minor flags'
+      : 'Clean';
+    if (refPhoto) {
+      var rp = document.createElement('img');
+      rp.src = refPhoto; rp.alt = 'Check-in photo taken before the test';
+      sumCell('Check-in photo', rp);
+    }
+    sumCell('Started', testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : '-');
+    sumCell('Ended', endAt.toLocaleTimeString('en-IN', { hour12: false }));
+    sumCell('Time used', usedStr + ' of ' + Math.floor(TEST_SECONDS / 60) + ':00');
+    sumCell('Violations', strikes + ' of ' + MAX_STRIKES);
+    sumCell('Flags', String(flagCount));
+    sumCell('Integrity', integrity);
+
+    var counts = {};
+    Array.prototype.forEach.call($('log').children, function (row) {
+      if (row.className.indexOf('flag') < 0 && row.className.indexOf('severe') < 0) return;
+      var text = row.querySelector('.lbody').textContent
+        .replace(/^(FLAG|VIOLATION): /, '')
+        .replace(/ \(violation \d+ of \d+\)$/, '')
+        .replace(/ for 45 seconds$/, '');
+      counts[text] = (counts[text] || 0) + 1;
+    });
+    var fs = $('flagSummary');
+    fs.innerHTML = '';
+    Object.keys(counts).forEach(function (name) {
+      var r = document.createElement('div');
+      r.className = 'srow';
+      var n = document.createElement('span'); n.textContent = name;
+      var c = document.createElement('span'); c.className = 'scount'; c.textContent = counts[name] + 'x';
+      r.appendChild(n); r.appendChild(c);
+      fs.appendChild(r);
+    });
+    var strip = $('snapStrip');
+    strip.innerHTML = '';
+    if (routineSnaps.length > 0) {
+      routineSnaps.forEach(function (s) {
+        var cell = document.createElement('div');
+        cell.className = 'snapcell';
+        var img = document.createElement('img');
+        img.src = s.src; img.alt = 'Routine camera snapshot at ' + s.t;
+        var t = document.createElement('div');
+        t.className = 'snapt'; t.textContent = s.t;
+        cell.appendChild(img); cell.appendChild(t);
+        strip.appendChild(cell);
+      });
+      $('snapSection').classList.remove('hidden');
+    } else {
+      $('snapSection').classList.add('hidden');
+    }
+    $('reportCard').classList.remove('hidden');
+    $('logTitle').textContent = 'Integrity log';
+    $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetAll() {
+    phase = 'setup';
+    document.body.classList.remove('testing');
+    answers = {};
+    secondsLeft = TEST_SECONDS;
+    strikes = 0;
+    flagCount = 0;
+    refPhoto = null;
+    prevFrame = null;
+    routineSnaps = [];
+    hadFullscreen = false;
+    window.clearInterval(snapInt);
+    $('fsDemand').classList.add('hidden');
+    $('snapSection').classList.add('hidden');
+    document.body.classList.remove('testing');
+    $('log').innerHTML = '';
+    $('logCard').classList.add('hidden');
+    $('reportCard').classList.add('hidden');
+    $('testCard').classList.add('hidden');
+    $('trainerCard').classList.remove('hidden');
+    $('camStatus').textContent = '';
+    $('screenStatus').textContent = '';
+    $('refWrap').style.display = 'none';
+    $('videoHint').classList.remove('hidden');
+    $('btnCam').disabled = false;
+    $('btnCam').textContent = 'Allow camera + mic';
+    $('btnScreen').disabled = false;
+    $('btnScreen').textContent = 'Share screen';
+    $('btnPhoto').disabled = true;
+    $('btnPhoto').textContent = 'Capture reference photo';
+    $('btnStart').classList.remove('hidden');
+    buildQuiz();
+    updateChips();
+    updateStartButton();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  $('btnCam').addEventListener('click', startCamera);
+  $('btnScreen').addEventListener('click', startScreen);
+  $('btnPhoto').addEventListener('click', captureRefPhoto);
+  buildHkTable();
+  updateStartButton();
+  var hkBox = $('hkBox');
+  hkBox.addEventListener('focus', function () { hkFocused = true; });
+  hkBox.addEventListener('blur', function () { hkFocused = false; });
+  hkBox.addEventListener('keydown', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    trainerKey(e);
+  });
+  hkBox.addEventListener('keyup', function (e) {
+    if ((e.key || '') === 'PrintScreen') { e.preventDefault(); trainerKey(e); }
+  });
+  window.addEventListener('blur', function () {
+    if (phase === 'setup' && hkFocused) {
+      hkShow('You left this window', false, 'This is what Alt+Tab or clicking another app does. In a real proctored test, leaving the test window is a violation, no matter which key or click caused it.', 'r1');
+    }
+  });
+  $('btnStart').addEventListener('click', startTest);
+  $('btnSubmit').addEventListener('click', function () { submit('You submitted'); });
+  $('btnWarnOk').addEventListener('click', function () { $('warnOverlay').classList.add('hidden'); });
+  $('btnFsBack').addEventListener('click', function () {
+    enterFullscreen().then(function (ok) {
+      if (ok) { hadFullscreen = true; $('fsDemand').classList.add('hidden'); }
+    });
+  });
+  $('btnAgain').addEventListener('click', resetAll);
+
+  buildQuiz();
+  updateChips();
+
+  // Hidden self-test: append ?selftest=1 to the URL to auto-run every step (used for verification).
+  if (/[?&]selftest=1/.test(location.search)) {
+    (async function () {
+      var results = {};
+      results.camera = await startCamera();
+      results.screen = await startScreen();
+      captureRefPhoto();
+      results.refPhoto = !!refPhoto;
+      results.fullscreen = await enterFullscreen();
+      if (!fsActive) { /* recorded in results */ }
+      startTest();
+      await new Promise(function (r) { setTimeout(r, 500); });
+      // Answer all questions.
+      for (var i = 0; i < QUESTIONS.length; i++) {
+        var b = document.querySelector('.opt[data-q="' + i + '"][data-o="' + QUESTIONS[i].answer + '"]');
+        if (b) b.click();
+      }
+      await new Promise(function (r) { setTimeout(r, 300); });
+      submit('You submitted');
+      results.phase = phase;
+      results.logRows = $('log').children.length;
+      var pre = document.createElement('pre');
+      pre.id = 'selftest-result';
+      pre.textContent = 'SELFTEST ' + JSON.stringify(results);
+      document.body.appendChild(pre);
+      document.title = 'SELFTEST DONE';
+    })();
+  }
+})();
+</script>
+</body>
+</html>
