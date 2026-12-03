@@ -6,7 +6,7 @@ A single-page rehearsal for real proctored tests and AI interviews. It checks th
 
 Open the live page in Chrome or Edge on a laptop/desktop:
 
-https://krupalsai.github.io/proctored-test-practice/
+https://krupalsai.github.io/proctored-test
 
 1. First pick your side: **Candidate** (you take the test) or **Interviewer** (you watch the candidate's live camera, screen, violations, flags and snapshots in the monitor panel).
 2. Optional live link between two devices: the candidate taps **Create session code** and shares the 6-character code; the interviewer picks Interviewer on their device, enters the code, and watches the candidate's camera and screen live (WebRTC, device-to-device; nothing is recorded or stored).
