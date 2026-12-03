@@ -107,6 +107,7 @@
   body.interviewer #monitorPanel { display: block; position: sticky; top: 12px; }
   #monitorPanel h3 { margin: 16px 0 8px; font-size: 15px; }
   .mlog { max-height: 340px; overflow: auto; }
+  .mvideo { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16/9; object-fit: cover; display: block; }
   #mSnap { width: 100%; border-radius: 8px; border: 1px solid var(--hair); display: none; }
   @media (max-width: 900px) { body.interviewer .layout { grid-template-columns: 1fr; } body.interviewer #monitorPanel { position: static; } .rolegrid { grid-template-columns: 1fr; } }
 </style>
@@ -124,6 +125,16 @@
       <button type="button" class="btn rolebtn" id="btnRoleInterviewer"><b>I am the interviewer</b><span>You watch the candidate: live camera status, violations, flags and snapshots in the monitor panel, like a reviewer.</span></button>
     </div>
     <div class="btnrow"><button type="button" class="btn hidden" id="btnRoleChange">Change role</button></div>
+    <div id="candSession" class="hidden">
+      <p class="sub">For a live interviewer on another device: create a session code and give it to the interviewer. They enter it on their device and see your camera, screen, flags and snapshots live. Video goes directly between the two devices (WebRTC); nothing is recorded or stored.</p>
+      <div class="btnrow"><button type="button" class="btn" id="btnCreateCode">Create session code</button><b id="sessionCode" style="font-size:20px;letter-spacing:.15em"></b></div>
+      <div class="err" id="candPeerStatus"></div>
+    </div>
+    <div id="intSession" class="hidden">
+      <p class="sub">Enter the candidate's session code to watch their camera and screen live from this device. No code? You can still monitor a candidate taking the test on this same screen.</p>
+      <div class="btnrow"><input id="joinCode" type="text" autocomplete="off" placeholder="Session code" style="padding:12px;border:1px solid var(--hair);border-radius:6px;font:inherit;text-transform:uppercase"><button type="button" class="btn btn-primary" id="btnJoin">Connect to candidate</button></div>
+      <div class="err" id="intPeerStatus"></div>
+    </div>
   </div>
 
   <div class="layout">
@@ -245,16 +256,23 @@
       <span class="chip" id="mFlags">Flags: 0</span>
       <span class="chip" id="mScore">Answered: 0/6</span>
     </div>
+    <h3>Candidate camera (live)</h3>
+    <video id="mCamVideo" class="mvideo" autoplay playsinline muted></video>
+    <p class="fine" id="mCamText">Waiting for the candidate camera. On the same device it appears when the candidate allows the camera; from another device it appears after connecting with the session code.</p>
+    <h3>Candidate screen (live)</h3>
+    <video id="mScreenVideo" class="mvideo" autoplay playsinline muted></video>
+    <p class="fine" id="mScreenText">No screen shared yet.</p>
     <h3>Latest camera snapshot</h3>
     <img id="mSnap" alt="Latest camera snapshot of the candidate">
     <p class="fine" id="mSnapText">No snapshot yet. Snapshots are taken at every flag and every 60 seconds during the test.</p>
     <h3>Live events</h3>
     <div class="log mlog" id="mLog"></div>
-    <p class="fine">Same-device practice: the candidate takes the test on this screen while the interviewer watches this panel. A live link between two separate devices needs a server, which this static page does not have — the end-of-test report is the reviewer record.</p>
+    <p class="fine">Two ways to watch: on this same device while the candidate takes the test here, or live from another device with the candidate's session code. The end-of-test report is the reviewer record.</p>
   </aside>
   </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
 (function () {
   'use strict';
@@ -324,6 +342,7 @@
       ms.style.display = 'block';
       $('mSnapText').textContent = 'Snapshot at ' + stamp() + ' — ' + text;
     }
+    sendPeer({ t: 'log', kind: kind, text: text, time: stamp(), snap: snap });
     updateChips();
   }
 
@@ -358,6 +377,7 @@
       scoreTxt = 'Score: ' + sc + '/' + QUESTIONS.length;
     }
     setChip($('mScore'), scoreTxt, phase === 'done', false);
+    sendChips();
   }
   function setChip(el, text, on, bad) {
     if (!el) return;
@@ -451,6 +471,11 @@
         }
         updateChips();
         updateStartButton();
+        if (role === 'interviewer' && !remoteMode && camOn) {
+          $('mCamVideo').srcObject = stream;
+          $('mCamText').textContent = 'Candidate camera is live on this device.';
+        }
+        callInterviewer('camera');
         return camOn;
       }).catch(function (e) {
         $('camStatus').textContent = camErrorText(e);
@@ -513,6 +538,11 @@
       addLog('ok', 'Screen sharing is on');
       updateChips();
       updateStartButton();
+      if (role === 'interviewer' && !remoteMode) {
+        $('mScreenVideo').srcObject = stream;
+        $('mScreenText').textContent = 'Candidate screen is live on this device.';
+      }
+      callInterviewer('screen');
       return true;
     }).catch(function (e) {
       $('screenStatus').textContent = 'Screen share blocked: ' + e.name + ': ' + e.message;
@@ -1179,6 +1209,129 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // Live two-device link (WebRTC via PeerJS): candidate streams camera + screen
+  // and sends every log event to the interviewer's monitor in real time.
+  var peer = null, peerConn = null, remoteMode = false, sessionCodeVal = null;
+  function peerAvailable() { return typeof window.Peer === 'function'; }
+  function makeCode() {
+    var c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', s = '';
+    for (var i = 0; i < 6; i++) s += c[Math.floor(Math.random() * c.length)];
+    return s;
+  }
+  function peerIdFor(code) { return 'krupal-ptp-' + String(code).toLowerCase(); }
+  function sendPeer(msg) { try { if (peerConn && peerConn.open) peerConn.send(msg); } catch (e) {} }
+  function sendChips() {
+    var score = null;
+    if (phase === 'done') score = QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
+    sendPeer({ t: 'chips', phase: phase, camOn: camOn, micOn: micOn, screenOn: screenOn, strikes: strikes, flagCount: flagCount, answered: Object.keys(answers).length, score: score });
+  }
+  function callInterviewer(kind) {
+    if (!peer || !peerConn) return;
+    var stream = kind === 'screen' ? screenStream : camStream;
+    if (!stream) return;
+    try { peer.call(peerConn.peer, stream, { metadata: { kind: kind } }); } catch (e) {}
+  }
+  function onPeerData(msg) {
+    if (!msg) return;
+    if (msg.t === 'chips') {
+      setChip($('mPhase'), 'Phase: ' + msg.phase, msg.phase === 'running', false);
+      setChip($('mCam'), 'Camera: ' + (msg.camOn ? 'on' : 'off'), msg.camOn, false);
+      setChip($('mMic'), 'Mic: ' + (msg.micOn ? 'on' : 'off'), msg.micOn, false);
+      setChip($('mScreen'), 'Screen: ' + (msg.screenOn ? 'sharing' : 'not shared'), msg.screenOn, false);
+      setChip($('mStrikes'), 'Violations: ' + msg.strikes + '/' + MAX_STRIKES, false, msg.strikes > 0);
+      setChip($('mFlags'), 'Flags: ' + msg.flagCount, false, msg.flagCount > 0);
+      setChip($('mScore'), msg.score === null || msg.score === undefined ? 'Answered: ' + msg.answered + '/' + QUESTIONS.length : 'Score: ' + msg.score + '/' + QUESTIONS.length, msg.score !== null && msg.score !== undefined, false);
+    } else if (msg.t === 'log') {
+      var mlog = $('mLog');
+      var row = document.createElement('div');
+      row.className = 'lrow ' + (msg.kind === 'severe' ? 'severe' : msg.kind === 'flag' ? 'flag' : msg.kind === 'ok' ? 'ok' : '');
+      var t = document.createElement('span');
+      t.className = 'ltime';
+      t.textContent = msg.time || stamp();
+      var b = document.createElement('span');
+      b.className = 'lbody';
+      b.textContent = (msg.kind === 'severe' ? 'VIOLATION: ' : msg.kind === 'flag' ? 'FLAG: ' : '') + msg.text;
+      if (msg.snap) {
+        var img = document.createElement('img');
+        img.className = 'snap';
+        img.src = msg.snap;
+        img.alt = 'Candidate camera snapshot at this event';
+        b.appendChild(img);
+        var ms = $('mSnap');
+        ms.src = msg.snap;
+        ms.style.display = 'block';
+        $('mSnapText').textContent = 'Snapshot at ' + (msg.time || '') + ' — ' + msg.text;
+      }
+      row.appendChild(t);
+      row.appendChild(b);
+      mlog.insertBefore(row, mlog.firstChild);
+    }
+  }
+  $('btnCreateCode').addEventListener('click', function () {
+    if (!peerAvailable()) {
+      $('candPeerStatus').textContent = 'The live-link library did not load. Check your internet and reload; same-device practice still works.';
+      return;
+    }
+    sessionCodeVal = makeCode();
+    $('sessionCode').textContent = sessionCodeVal;
+    $('candPeerStatus').textContent = 'Creating session…';
+    peer = new Peer(peerIdFor(sessionCodeVal));
+    peer.on('open', function () {
+      $('candPeerStatus').textContent = 'Session ready. Give this code to the interviewer: ' + sessionCodeVal;
+    });
+    peer.on('connection', function (conn) {
+      peerConn = conn;
+      conn.on('open', function () {
+        $('candPeerStatus').textContent = 'Interviewer connected. They now see your camera, screen, flags and snapshots live.';
+        sendChips();
+        callInterviewer('camera');
+        if (screenStream) callInterviewer('screen');
+      });
+      conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; });
+    });
+    peer.on('error', function (e) {
+      $('candPeerStatus').textContent = 'Live-link error (' + e.type + '). Reload the page and create a new code.';
+    });
+  });
+  $('btnJoin').addEventListener('click', function () {
+    var code = ($('joinCode').value || '').trim().toUpperCase();
+    if (code.length < 4) {
+      $('intPeerStatus').textContent = 'Enter the candidate session code first.';
+      return;
+    }
+    if (!peerAvailable()) {
+      $('intPeerStatus').textContent = 'The live-link library did not load. Check your internet and reload.';
+      return;
+    }
+    remoteMode = true;
+    $('intPeerStatus').textContent = 'Connecting to the candidate…';
+    peer = new Peer();
+    peer.on('open', function () {
+      peerConn = peer.connect(peerIdFor(code), { reliable: true });
+      peerConn.on('open', function () {
+        $('intPeerStatus').textContent = 'Connected. You are watching the candidate live — their camera, screen and every flag.';
+      });
+      peerConn.on('data', onPeerData);
+      peerConn.on('close', function () { $('intPeerStatus').textContent = 'Candidate disconnected.'; });
+    });
+    peer.on('call', function (call) {
+      call.answer();
+      call.on('stream', function (remote) {
+        var kind = (call.metadata && call.metadata.kind) || 'camera';
+        if (kind === 'screen') {
+          $('mScreenVideo').srcObject = remote;
+          $('mScreenText').textContent = 'Candidate screen is live.';
+        } else {
+          $('mCamVideo').srcObject = remote;
+          $('mCamText').textContent = 'Candidate camera is live. This is the candidate, not you.';
+        }
+      });
+    });
+    peer.on('error', function (e) {
+      $('intPeerStatus').textContent = 'Connection error (' + e.type + '). Check the code, and that the candidate created the session and kept the page open.';
+    });
+  });
+
   var role = null;
   function chooseRole(r) {
     role = r;
@@ -1188,8 +1341,10 @@
     $('roleGrid').classList.add('hidden');
     $('btnRoleChange').classList.remove('hidden');
     $('roleHint').textContent = r === 'interviewer'
-      ? 'You are the interviewer. The candidate does the system check and test on this screen; watch the monitor panel.'
+      ? 'You are the interviewer. Watch the candidate live in the monitor panel — on this screen, or from another device with their session code.'
       : 'You are the candidate. Do the system check below, then start the test.';
+    $('candSession').classList.toggle('hidden', r !== 'candidate');
+    $('intSession').classList.toggle('hidden', r !== 'interviewer');
     addLog('info', 'Role selected: ' + r);
     updateChips();
     $('setupCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1203,6 +1358,8 @@
     document.body.classList.remove('candidate');
     $('roleGrid').classList.remove('hidden');
     $('btnRoleChange').classList.add('hidden');
+    $('candSession').classList.add('hidden');
+    $('intSession').classList.add('hidden');
     $('roleHint').textContent = 'Real proctored tests have two sides. Pick yours to begin.';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });

@@ -8,11 +8,12 @@ Open the live page in Chrome or Edge on a laptop/desktop:
 
 https://krupalsai.github.io/proctored-test-practice/
 
-1. First pick your side: **Candidate** (you take the test) or **Interviewer** (you watch the live monitor panel — camera status, violations, flags and snapshots as they happen, on the same device).
-2. Allow camera + microphone when asked.
-3. Share your **entire screen** (not a single tab or window).
-4. Capture the check-in photo.
-5. Start the test and sit the full 10 minutes without switching tabs. Aim for **0 violations**.
+1. First pick your side: **Candidate** (you take the test) or **Interviewer** (you watch the candidate's live camera, screen, violations, flags and snapshots in the monitor panel).
+2. Optional live link between two devices: the candidate taps **Create session code** and shares the 6-character code; the interviewer picks Interviewer on their device, enters the code, and watches the candidate's camera and screen live (WebRTC, device-to-device; nothing is recorded or stored).
+3. Allow camera + microphone when asked.
+4. Share your **entire screen** (not a single tab or window).
+5. Capture the check-in photo.
+6. Start the test and sit the full 10 minutes without switching tabs. Aim for **0 violations**.
 
 If the camera shows "device not found": plug in the USB webcam, turn ON Windows Settings → Privacy & security → Camera and Microphone, close other apps using the camera (Meet, Zoom, Teams), then tap Allow camera + mic again.
 
