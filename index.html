@@ -73,6 +73,10 @@
   .lrow.severe { color: var(--red); font-weight: 700; }
   .lrow.ok { color: var(--teal); font-weight: 600; }
   .lrow.act { color: var(--teal); }
+  textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--hair); border-radius: 10px; padding: 12px; font-size: 15px; font-family: inherit; background: var(--surface, transparent); color: inherit; margin: 10px 0; }
+  #aiFeedback { margin-top: 12px; font-size: 14px; line-height: 1.55; }
+  #aiFeedback .fbok { color: var(--teal); font-weight: 600; }
+  #aiFeedback .fbmiss { color: var(--red); }
   .ltime { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   .lbody { flex: 1 1 auto; }
   .snap { display: block; width: 120px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--hair); }
@@ -134,6 +138,7 @@
     <div class="rolegrid" id="roleGrid">
       <button type="button" class="btn rolebtn" id="btnRoleCandidate"><b>I am the candidate</b><span>You take the test: system check, check-in photo, then 10 minutes of questions under proctoring rules.</span></button>
       <button type="button" class="btn rolebtn" id="btnRoleInterviewer"><b>I am the interviewer</b><span>You watch the candidate: live camera status, violations, flags and snapshots in the monitor panel, like a reviewer.</span></button>
+      <button type="button" class="btn rolebtn" id="btnRoleAI"><b>Practice with AI interviewer</b><span>The AI asks you interview questions out loud, checks every answer, tells you what was missing, and records the session — under the same proctoring rules.</span></button>
     </div>
     <div class="btnrow"><button type="button" class="btn hidden" id="btnRoleChange">Change role</button></div>
     <div id="candSession" class="hidden">
@@ -218,6 +223,26 @@
     </div>
   </div>
 
+  <div class="card hidden" id="aiCard">
+    <div class="chips">
+      <span class="chip" id="aiProgress">Question 1 of 8</span>
+      <span class="chip" id="aiTimer">02:00</span>
+      <span class="chip" id="aiRecStatus">Recording: starts with the interview</span>
+    </div>
+    <h2 id="aiQuestion">AI interviewer</h2>
+    <div class="btnrow">
+      <button type="button" class="btn" id="btnAiSpeak">Hear the question again</button>
+      <button type="button" class="btn" id="btnAiDictate">Answer by speaking</button>
+    </div>
+    <textarea id="aiAnswer" rows="6" placeholder="Type your answer here, or tap Answer by speaking and talk. Answer like you would in the real interview."></textarea>
+    <div class="btnrow">
+      <button type="button" class="btn btn-primary" id="btnAiSubmit">Submit answer</button>
+      <button type="button" class="btn btn-primary hidden" id="btnAiNext">Next question</button>
+    </div>
+    <div id="aiFeedback"></div>
+    <p class="fine">The AI checks your answer against the key points a strong answer covers, then tells you what was missing. Proctoring stays on: tab switches, focus loss and fullscreen exit still count as violations. The session is recorded on this device and the video file downloads when the interview ends.</p>
+  </div>
+
   <div class="card hidden" id="testCard">
     <div class="testbar">
       <span class="t" id="timer">10:00</span>
@@ -249,6 +274,7 @@
     <p id="verdict"></p>
     <div class="sumgrid" id="sumGrid"></div>
     <div id="flagSummary"></div>
+    <div id="aiDetail"></div>
     <div id="snapSection" class="hidden">
       <p class="fine" style="margin-top:14px"><b>Routine camera snapshots</b>, taken every 60 seconds during the test (Mercer Mettl captures screen + camera snapshots on the same cadence):</p>
       <div class="snapstrip" id="snapStrip"></div>
@@ -659,7 +685,7 @@
         var nowMs = Date.now();
         if (rms > 0.05) {
           if (loudSince === 0) loudSince = nowMs;
-          if (phase === 'running' && nowMs - loudSince > 1500 && nowMs - lastAudioFlag > 20000) {
+          if (phase === 'running' && role !== 'ai' && nowMs - loudSince > 1500 && nowMs - lastAudioFlag > 20000) {
             lastAudioFlag = nowMs;
             addLog('flag', 'Voice or loud noise picked up by the mic');
           }
@@ -728,7 +754,7 @@
     if (screenSupported() && !screenOn) missing.push('screen share');
     var ready = missing.length === 0;
     $('btnStart').disabled = !ready;
-    $('btnStart').textContent = ready ? 'Start the test' : 'Needed: ' + missing.join(' + ');
+    $('btnStart').textContent = ready ? (role === 'ai' ? 'Start AI interview' : 'Start the test') : 'Needed: ' + missing.join(' + ');
   }
 
   function buildQuiz() {
@@ -781,6 +807,7 @@
   }
 
   function startTest() {
+    if (role === 'ai') { startAI(); return; }
     phase = 'running';
     secondsLeft = TEST_SECONDS;
     strikes = 0;
@@ -1270,6 +1297,7 @@
     addLog('info', reason === 'You submitted' ? 'Test submitted. Capture stopped.' : reason + '. Capture stopped.');
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
     stopStreams();
+    if (role === 'ai') { endAI(reason); return; }
     showReport(reason);
   }
 
@@ -1492,6 +1520,12 @@
     $('logCard').classList.add('hidden');
     $('reportCard').classList.add('hidden');
     $('testCard').classList.add('hidden');
+    $('aiCard').classList.add('hidden');
+    $('aiDetail').innerHTML = '';
+    aiResults = []; aiIdx = 0;
+    window.clearInterval(aiTimerInt);
+    if (aiListening) aiStopDictate();
+    try { speechSynthesis.cancel(); } catch (e) {}
     $('trainerCard').classList.remove('hidden');
     $('camStatus').textContent = '';
     $('screenStatus').textContent = '';
@@ -1793,8 +1827,11 @@
     recCanvas.width = 1280; recCanvas.height = 720;
     recCtx2d = recCanvas.getContext('2d');
     recDrawInt = window.setInterval(function () {
-      drawCover(recCtx2d, $('mCamVideo'), 0, 0, 640, 720);
-      drawContain(recCtx2d, $('mScreenVideo'), 640, 0, 640, 720);
+      var camEl = $('mCamVideo').srcObject ? $('mCamVideo') : $('cam');
+      var scrEl = $('mScreenVideo');
+      if (!scrEl.srcObject && screenStream) { scrEl.srcObject = screenStream; scrEl.play().catch(function () {}); }
+      drawCover(recCtx2d, camEl, 0, 0, 640, 720);
+      drawContain(recCtx2d, scrEl, 640, 0, 640, 720);
       recCtx2d.fillStyle = 'rgba(0,0,0,.55)';
       recCtx2d.fillRect(0, 692, 640, 28); recCtx2d.fillRect(640, 692, 640, 28);
       recCtx2d.fillStyle = '#fff'; recCtx2d.font = '16px sans-serif';
@@ -1862,6 +1899,7 @@
       + (r.refPhoto ? '<h2>Candidate check-in photo</h2><img src="' + r.refPhoto + '" width="320">' : '')
       + '<h2>Flag summary</h2><ul>' + (flags || '<li>No flags</li>') + '</ul>'
       + '<h2>Answers</h2><table><tr><th>Question</th><th>Chosen</th><th>Result</th></tr>' + (r.answersDetail || []).map(function (a) { return '<tr><td>Q' + a.q + '</td><td>' + escHtml(a.chosen || '—') + '</td><td>' + (a.right ? 'Correct' : 'Correct answer: ' + escHtml(a.correct)) + '</td></tr>'; }).join('') + '</table>'
+      + (r.aiDetail && r.aiDetail.length ? '<h2>AI feedback</h2>' + r.aiDetail.map(function (a, i) { return '<p><b>Q' + (i + 1) + ' — ' + a.score + '%.</b> ' + escHtml(a.q) + '<br>Your answer: ' + escHtml(a.answer || '(empty)') + (a.missing.length ? '<br>Missing: ' + escHtml(a.missing.join(' · ')) : '<br>All key points covered.') + '<br><b>Strong answer:</b> ' + escHtml(a.model) + '</p>'; }).join('') : '')
       + '<h2>Camera snapshots (movement evidence)</h2>' + (snaps || '<p>None</p>')
       + '<h2>Full integrity log</h2><table><tr><th>Time</th><th>Kind</th><th>Event</th></tr>' + rows + '</table>'
       + '</body></html>';
@@ -2006,11 +2044,13 @@
     role = r;
     document.body.classList.remove('norole');
     document.body.classList.toggle('interviewer', r === 'interviewer');
-    document.body.classList.toggle('candidate', r === 'candidate');
+    document.body.classList.toggle('candidate', r === 'candidate' || r === 'ai');
     $('roleGrid').classList.add('hidden');
     $('btnRoleChange').classList.remove('hidden');
     $('roleHint').textContent = r === 'interviewer'
       ? 'You are the interviewer. Watch the candidate live in the monitor panel — on this screen, or from another device with their session code.'
+      : r === 'ai'
+      ? 'AI interviewer mode. Do the system check below, then start: the AI asks questions out loud, checks your answers, and records the session.'
       : 'You are the candidate. Do the system check below, then start the test.';
     $('candSession').classList.toggle('hidden', r !== 'candidate');
     $('intSession').classList.toggle('hidden', r !== 'interviewer');
@@ -2018,6 +2058,255 @@
     updateChips();
     $('setupCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  // ---- AI interviewer mode ----
+  var AI_QS = [
+    { q: 'Introduce yourself and the platform you built. Keep it under a minute.', keys: [
+      { label: 'Student platform for college students', words: ['student platform', 'students', 'college'] },
+      { label: '150+ students using it', words: ['150'] },
+      { label: 'Payments handled by the system', words: ['payment', 'razorpay', 'fees', 'fee'] },
+      { label: 'You built and operate it (founder/operator)', words: ['built', 'founder', 'operate', 'run it', 'i run'] } ],
+      model: 'I built and run a student platform used by 150+ students across two colleges. It handles registrations, fee payments verified automatically, and a support bot that answers from verified information.' },
+    { q: 'How does payment verification work on your platform, end to end?', keys: [
+      { label: 'Payment gateway (Razorpay) collects the payment', words: ['razorpay', 'gateway'] },
+      { label: 'Webhook notifies your server', words: ['webhook'] },
+      { label: 'Signature is verified before trusting it', words: ['signature', 'verify', 'hmac'] },
+      { label: 'No manual checking — the system confirms automatically', words: ['automatic', 'no manual', 'without manual', 'system confirm'] },
+      { label: 'Database record is updated / duplicate-safe', words: ['database', 'record', 'duplicate', 'idempot'] } ],
+      model: 'The student pays through Razorpay. Razorpay sends a webhook to my server, the server verifies the webhook signature, and only then marks the payment confirmed in the database. Nobody checks screenshots manually, and duplicate webhooks cannot double-confirm.' },
+    { q: 'Your support bot answers student questions. How do you stop it from giving wrong answers?', keys: [
+      { label: 'Answers only from verified source content', words: ['verified', 'source', 'knowledge'] },
+      { label: 'Reads live data from the database', words: ['database'] },
+      { label: 'Does not guess when it does not know', words: ['does not guess', "doesn't guess", 'not guess', 'no guessing'] },
+      { label: 'Escalates to a human / the lawyer when unsure', words: ['escalat', 'human', 'lawyer', 'hand over', 'handoff'] } ],
+      model: 'The bot answers only from verified knowledge entries and live database reads — payment status, batch details. If the answer is not in the verified content, it does not guess; the question goes to a human, and legal questions go to the lawyer.' },
+    { q: 'Tell me about a serious bug in production and how you fixed it.', keys: [
+      { label: 'Found the root cause, not just the symptom', words: ['root cause', 'cause', 'found that', 'real problem'] },
+      { label: 'Used logs or evidence to locate it', words: ['log', 'evidence', 'checked the'] },
+      { label: 'Fixed and deployed the fix', words: ['fix', 'deploy'] },
+      { label: 'Verified live after the fix', words: ['verified', 'tested live', 'checked live', 'confirm'] } ],
+      model: 'When payments were not confirming, I checked the webhook logs, found the signature secret had gone stale, fixed the configuration, redeployed, and verified a real payment end to end before calling it done.' },
+    { q: 'How do you use AI tools in your engineering work, and where do you step in yourself?', keys: [
+      { label: 'AI helps write or debug code', words: ['write code', 'debug', 'generate', 'coding'] },
+      { label: 'You review and test what AI produces', words: ['review', 'test', 'check'] },
+      { label: 'You own deployment and live verification', words: ['deploy', 'live', 'verif'] },
+      { label: 'You step in when AI is wrong or unsure', words: ['step in', 'wrong', 'judge', 'decide'] } ],
+      model: 'I use AI to write and debug code faster. My job is integration, testing, deployment and live verification — I check everything the AI produces against the real system, and I step in whenever it is wrong or the decision needs judgment.' },
+    { q: 'An AI agent gives a confident answer that is wrong. As a tester, what do you do?', keys: [
+      { label: 'Do not trust confidence — verify against the source', words: ['verify', 'source', 'check'] },
+      { label: 'Reproduce the wrong answer', words: ['reproduce', 'repeat'] },
+      { label: 'Report it clearly with evidence', words: ['report', 'evidence', 'document'] },
+      { label: 'Check whether it repeats / how often', words: ['how often', 'repeat', 'pattern', 'again'] } ],
+      model: 'Confidence means nothing — I verify the answer against the source of truth, reproduce the failure, check whether it repeats, and report it with evidence so the team can fix the cause, not the symptom.' },
+    { q: 'Design a system to send notifications to 10,000 students reliably.', keys: [
+      { label: 'A queue so sends are controlled', words: ['queue'] },
+      { label: 'Batching / rate limits respected', words: ['batch', 'rate limit'] },
+      { label: 'Retries for failures', words: ['retry', 'retries'] },
+      { label: 'No duplicate sends (idempotent)', words: ['duplicate', 'idempot', 'once'] },
+      { label: 'Track delivery status per student', words: ['status', 'track', 'delivered'] } ],
+      model: 'Put notifications in a queue, send in batches within the provider rate limit, retry failures with backoff, make each send idempotent so nobody gets it twice, and track delivery status per student.' },
+    { q: 'Why should we hire you for this role?', keys: [
+      { label: 'Real production system experience', words: ['production', 'live system', 'real users'] },
+      { label: 'Ownership — you run the whole thing', words: ['own', 'ownership', 'responsible', 'end to end'] },
+      { label: 'Fast learning with AI tools', words: ['learn', 'fast'] },
+      { label: 'You verify your work live', words: ['verif', 'test'] } ],
+      model: 'I already run a live production system with real users and real payments, end to end — building, deploying, debugging and verifying. I learn fast with AI tools, and I check my own work before calling it done.' }
+  ];
+  var aiIdx = 0, aiResults = [], aiTimerInt = null, aiSeconds = 120, aiRecog = null, aiListening = false;
+  function aiSpeak(text) {
+    try {
+      if (!window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.95;
+      var vs = speechSynthesis.getVoices().filter(function (v) { return /en[-_]IN/i.test(v.lang); });
+      if (vs.length) u.voice = vs[0];
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  function startAI() {
+    phase = 'running';
+    strikes = 0; lastStrikeAt = 0;
+    aiIdx = 0; aiResults = [];
+    document.body.classList.add('testing');
+    lastMotion = Date.now();
+    testStartAt = new Date();
+    $('aiCard').classList.remove('hidden');
+    $('btnStart').classList.add('hidden');
+    $('rec').style.display = 'block';
+    addLog('info', 'AI interview started. The AI asks, you answer, proctoring is live.');
+    enterFullscreen().then(function (ok) { if (ok) hadFullscreen = true; });
+    startMonitors();
+    startAnalysis();
+    startRecording();
+    $('aiRecStatus').textContent = 'Recording: on (saves automatically at the end)';
+    aiAsk();
+    $('aiCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function aiAsk() {
+    var item = AI_QS[aiIdx];
+    $('aiProgress').textContent = 'Question ' + (aiIdx + 1) + ' of ' + AI_QS.length;
+    $('aiQuestion').textContent = item.q;
+    $('aiAnswer').value = '';
+    $('aiAnswer').disabled = false;
+    $('aiFeedback').innerHTML = '';
+    $('btnAiSubmit').classList.remove('hidden');
+    $('btnAiNext').classList.add('hidden');
+    aiSeconds = 120;
+    aiTimerTick();
+    window.clearInterval(aiTimerInt);
+    aiTimerInt = window.setInterval(function () {
+      aiSeconds -= 1;
+      aiTimerTick();
+      if (aiSeconds <= 0) { window.clearInterval(aiTimerInt); aiCheck(true); }
+    }, 1000);
+    aiSpeak('Question ' + (aiIdx + 1) + '. ' + item.q);
+    addLog('act', 'AI asked question ' + (aiIdx + 1));
+  }
+  function aiTimerTick() {
+    var m = Math.floor(aiSeconds / 60), s = aiSeconds % 60;
+    $('aiTimer').textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function aiCheck(timedOut) {
+    window.clearInterval(aiTimerInt);
+    if (aiListening) aiStopDictate();
+    var item = AI_QS[aiIdx];
+    var text = $('aiAnswer').value.toLowerCase();
+    var covered = [], missing = [];
+    item.keys.forEach(function (k) {
+      var hit = k.words.some(function (w) { return text.indexOf(w) !== -1; });
+      (hit ? covered : missing).push(k.label);
+    });
+    var score = Math.round(100 * covered.length / item.keys.length);
+    aiResults.push({ q: item.q, answer: $('aiAnswer').value, covered: covered, missing: missing, score: score, model: item.model });
+    $('aiAnswer').disabled = true;
+    $('btnAiSubmit').classList.add('hidden');
+    $('btnAiNext').classList.remove('hidden');
+    $('btnAiNext').textContent = aiIdx === AI_QS.length - 1 ? 'Finish interview' : 'Next question';
+    var fb = $('aiFeedback');
+    fb.innerHTML = '';
+    var h = document.createElement('p');
+    h.innerHTML = '<b>AI check: ' + score + '%</b>' + (timedOut ? ' (time up — checked what you had)' : '');
+    fb.appendChild(h);
+    if (covered.length) {
+      var p1 = document.createElement('p');
+      p1.innerHTML = '<span class="fbok">You covered:</span> ' + covered.join(' · ');
+      fb.appendChild(p1);
+    }
+    if (missing.length) {
+      var p2 = document.createElement('p');
+      p2.innerHTML = '<span class="fbmiss">Missing:</span> ' + missing.join(' · ');
+      fb.appendChild(p2);
+    }
+    var p3 = document.createElement('p');
+    p3.innerHTML = '<b>Strong answer:</b> ' + item.model;
+    fb.appendChild(p3);
+    addLog('act', 'AI checked answer ' + (aiIdx + 1) + ': ' + score + '%');
+    aiSpeak(score >= 75 ? 'Good answer. ' + score + ' percent of the key points covered.' : 'You covered ' + score + ' percent. Check the feedback for what was missing.');
+  }
+  function aiStopDictate() {
+    aiListening = false;
+    $('btnAiDictate').textContent = 'Answer by speaking';
+    if (aiRecog) { try { aiRecog.stop(); } catch (e) {} }
+  }
+  function endAI(reason) {
+    window.clearInterval(aiTimerInt);
+    if (aiListening) aiStopDictate();
+    try { speechSynthesis.cancel(); } catch (e) {}
+    $('aiCard').classList.add('hidden');
+    stopRecording();
+    var avg = aiResults.length ? Math.round(aiResults.reduce(function (a, r) { return a + r.score; }, 0) / aiResults.length) : 0;
+    var counts = {};
+    eventLog.forEach(function (ev) {
+      if (ev.kind !== 'flag' && ev.kind !== 'severe') return;
+      var text = String(ev.text).replace(/ \(violation \d+ of \d+\)$/, '').replace(/ for 45 seconds$/, '');
+      counts[text] = (counts[text] || 0) + 1;
+    });
+    var facePct = faceSamples > 0 ? Math.round(100 * faceVisibleSamples / faceSamples) : null;
+    var avgMotion = motionSamples > 0 ? motionSum / motionSamples : 0;
+    var movement = motionSamples === 0 ? 'Not measured' : avgMotion < 0.5 ? 'Very still' : avgMotion < 2 ? 'Normal' : 'High movement';
+    lastReport = {
+      verdict: 'AI interview complete. Average answer score: ' + avg + '% across ' + aiResults.length + ' questions.' + (reason && reason !== 'You submitted' ? ' Ended early: ' + reason : ''),
+      score: avg, total: 100, strikes: strikes, maxStrikes: MAX_STRIKES, flagCount: flagCount,
+      integrity: strikes === 0 ? 'Clean — no violations' : 'Violations recorded',
+      started: testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : '-',
+      ended: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+      timeUsed: '-', refPhoto: refPhoto, routineSnaps: routineSnaps,
+      facePct: facePct, movement: movement, counts: counts, events: eventLog,
+      aiDetail: aiResults,
+      answersDetail: aiResults.map(function (r, i) { return { q: i + 1, chosen: r.score + '%', correct: '100%', right: r.score >= 75 }; })
+    };
+    $('reportCard').classList.remove('hidden');
+    $('logCard').classList.remove('hidden');
+    $('verdict').textContent = lastReport.verdict;
+    var sg = $('sumGrid');
+    sg.innerHTML = '';
+    [['AI answer score', avg + '%'], ['Questions answered', aiResults.length + ' of ' + AI_QS.length], ['Violations', strikes + ' of ' + MAX_STRIKES], ['Flags', String(flagCount)], ['Face visible', facePct === null ? 'Not measured' : facePct + '% of checks'], ['Movement', movement]].forEach(function (pair) {
+      var d = document.createElement('div');
+      d.className = 'sumitem';
+      var n = document.createElement('span'); n.textContent = pair[0];
+      var v = document.createElement('b'); v.textContent = pair[1];
+      d.appendChild(n); d.appendChild(v);
+      sg.appendChild(d);
+    });
+    var fs = $('flagSummary');
+    fs.innerHTML = '';
+    Object.keys(counts).forEach(function (k) {
+      var row = document.createElement('div');
+      row.className = 'srow';
+      var n = document.createElement('span'); n.textContent = k;
+      var c = document.createElement('span'); c.className = 'scount'; c.textContent = '× ' + counts[k];
+      row.appendChild(n); row.appendChild(c);
+      fs.appendChild(row);
+    });
+    var ad = $('aiDetail');
+    ad.innerHTML = '<h3>AI feedback, question by question</h3>';
+    aiResults.forEach(function (r, i) {
+      var p = document.createElement('p');
+      p.innerHTML = '<b>Q' + (i + 1) + ' — ' + r.score + '%.</b> ' + r.q + (r.missing.length ? '<br><span class="fbmiss">Missing:</span> ' + r.missing.join(' · ') : '<br><span class="fbok">All key points covered.</span>') + '<br><b>Strong answer:</b> ' + r.model;
+      ad.appendChild(p);
+    });
+    if (routineSnaps.length) {
+      $('snapSection').classList.remove('hidden');
+      var strip = $('snapStrip');
+      strip.innerHTML = '';
+      routineSnaps.forEach(function (sn) {
+        var img = document.createElement('img');
+        img.src = sn.src; img.alt = 'Camera snapshot at ' + sn.t;
+        strip.appendChild(img);
+      });
+    }
+    addLog('info', 'AI interview report ready. Recording saved to Downloads.');
+    $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('btnRoleAI').addEventListener('click', function () { chooseRole('ai'); });
+  $('btnAiSpeak').addEventListener('click', function () { aiSpeak(AI_QS[aiIdx].q); });
+  $('btnAiSubmit').addEventListener('click', function () { aiCheck(false); });
+  $('btnAiNext').addEventListener('click', function () {
+    aiIdx += 1;
+    if (aiIdx >= AI_QS.length) { submit('You submitted'); } else { aiAsk(); }
+  });
+  $('btnAiDictate').addEventListener('click', function () {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { $('aiFeedback').innerHTML = '<p>Voice typing is not supported in this browser. Type your answer instead.</p>'; return; }
+    if (aiListening) { aiStopDictate(); return; }
+    aiRecog = new SR();
+    aiRecog.lang = 'en-IN';
+    aiRecog.continuous = true;
+    aiRecog.interimResults = true;
+    aiRecog.onresult = function (e) {
+      var finalText = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
+      }
+      if (finalText) $('aiAnswer').value += finalText;
+    };
+    aiRecog.onend = function () { if (aiListening) { try { aiRecog.start(); } catch (e) {} } };
+    aiRecog.onerror = function () {};
+    aiListening = true;
+    $('btnAiDictate').textContent = 'Stop speaking';
+    try { aiRecog.start(); } catch (e) {}
+  });
+
   $('btnRoleCandidate').addEventListener('click', function () { chooseRole('candidate'); });
   $('btnRoleInterviewer').addEventListener('click', function () { chooseRole('interviewer'); });
   $('btnRoleChange').addEventListener('click', function () {
