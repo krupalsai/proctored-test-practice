@@ -319,6 +319,8 @@
       <div class="snapstrip" id="mSnapStrip"></div>
       <h3>Flag summary</h3>
       <div id="mFlagSummary"></div>
+      <h3>Answers</h3>
+      <div id="mAnswers"></div>
       <h3>Full integrity log</h3>
       <div class="log mlog" id="mFullLog"></div>
     </div>
@@ -1361,6 +1363,7 @@
       ended: endAt.toLocaleTimeString('en-IN', { hour12: false }),
       timeUsed: usedStr, refPhoto: refPhoto, routineSnaps: routineSnaps,
       facePct: facePct, movement: movement,
+      answersDetail: QUESTIONS.map(function (q, i) { return { q: i + 1, chosen: answers[i] === undefined ? null : LETTERS[answers[i]], correct: LETTERS[q.answer], right: answers[i] === q.answer }; }),
       counts: counts, events: eventLog
     };
     sendPeer(packet);
@@ -1423,6 +1426,19 @@
     });
     var fl = $('mFullLog');
     fl.innerHTML = '';
+    var ans = $('mAnswers');
+    ans.innerHTML = '';
+    (r.answersDetail || []).forEach(function (a) {
+      var row = document.createElement('div');
+      row.className = 'srow';
+      var n = document.createElement('span');
+      n.textContent = 'Q' + a.q + ': chose ' + (a.chosen || '—');
+      var c = document.createElement('span');
+      c.className = 'scount';
+      c.textContent = a.right ? 'Correct' : 'Correct answer: ' + a.correct;
+      row.appendChild(n); row.appendChild(c);
+      ans.appendChild(row);
+    });
     (r.events || []).forEach(function (ev) {
       var row = document.createElement('div');
       row.className = 'lrow ' + (ev.kind === 'severe' ? 'severe' : ev.kind === 'flag' ? 'flag' : ev.kind === 'ok' ? 'ok' : ev.kind === 'act' ? 'act' : '');
@@ -1827,6 +1843,7 @@
       + '<br><b>Face visible:</b> ' + (r.facePct === null || r.facePct === undefined ? 'Not measured' : r.facePct + '% of checks') + ' · <b>Movement:</b> ' + escHtml(r.movement || 'Not measured') + '</p>'
       + (r.refPhoto ? '<h2>Candidate check-in photo</h2><img src="' + r.refPhoto + '" width="320">' : '')
       + '<h2>Flag summary</h2><ul>' + (flags || '<li>No flags</li>') + '</ul>'
+      + '<h2>Answers</h2><table><tr><th>Question</th><th>Chosen</th><th>Result</th></tr>' + (r.answersDetail || []).map(function (a) { return '<tr><td>Q' + a.q + '</td><td>' + escHtml(a.chosen || '—') + '</td><td>' + (a.right ? 'Correct' : 'Correct answer: ' + escHtml(a.correct)) + '</td></tr>'; }).join('') + '</table>'
       + '<h2>Camera snapshots (movement evidence)</h2>' + (snaps || '<p>None</p>')
       + '<h2>Full integrity log</h2><table><tr><th>Time</th><th>Kind</th><th>Event</th></tr>' + rows + '</table>'
       + '</body></html>';
@@ -1872,6 +1889,7 @@
       started: testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : (evs.length ? evs[0].time : '-'),
       ended: new Date().toLocaleTimeString('en-IN', { hour12: false }),
       timeUsed: '-', refPhoto: rp, routineSnaps: snaps,
+      answersDetail: QUESTIONS.map(function (q, i) { return { q: i + 1, chosen: answers[i] === undefined ? null : LETTERS[answers[i]], correct: LETTERS[q.answer], right: answers[i] === q.answer }; }),
       facePct: facePct, movement: movement, counts: counts, events: evs
     };
   }
@@ -2014,7 +2032,7 @@
   });
   $('btnStart').addEventListener('click', startTest);
   $('btnSubmit').addEventListener('click', function () { submit('You submitted'); });
-  $('btnWarnOk').addEventListener('click', function () { $('warnOverlay').classList.add('hidden'); });
+  $('btnWarnOk').addEventListener('click', function () { $('warnOverlay').classList.add('hidden'); addLog('act', 'Candidate dismissed the warning and continued the test'); });
   $('btnFsBack').addEventListener('click', function () {
     enterFullscreen().then(function (ok) {
       if (ok) { hadFullscreen = true; $('fsDemand').classList.add('hidden'); }
