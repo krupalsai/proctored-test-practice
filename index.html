@@ -221,6 +221,7 @@
     <div class="btnrow">
       <button type="button" class="btn btn-primary" id="btnStart" disabled>Camera + photo needed to start</button>
     </div>
+    <p class="fine" id="setupProctor">Proctor status: waiting for start. Violations and flags count only after you start — then try switching tabs to see it react.</p>
   </div>
 
   <div class="card hidden" id="aiCard">
@@ -228,11 +229,14 @@
       <span class="chip" id="aiProgress">Question 1 of 8</span>
       <span class="chip" id="aiTimer">02:00</span>
       <span class="chip" id="aiFace">Face: —</span>
+      <span class="chip" id="aiStrikes">Violations: 0/3</span>
+      <span class="chip" id="aiFlags">Flags: 0</span>
       <span class="chip">Your voice <span class="micbar"><span class="micfill" id="aiMicFill"></span></span></span>
       <span class="chip" id="aiRecStatus">Recording: starts with the interview</span>
     </div>
     <video id="aiCam" class="mvideo" autoplay playsinline muted style="max-width:320px"></video>
     <p class="fine" id="aiListenStatus">The AI will ask the question out loud, then listen. Just speak — no typing.</p>
+    <p class="fine" id="aiLastEvent">Proctor is watching throughout the interview.</p>
     <h2 id="aiQuestion">AI interviewer</h2>
     <div class="btnrow">
       <button type="button" class="btn" id="btnAiSpeak">Hear the question again</button>
@@ -244,6 +248,16 @@
       <button type="button" class="btn btn-primary hidden" id="btnAiNext">Next question</button>
     </div>
     <div id="aiFeedback"></div>
+    <div id="aiCoding" class="hidden">
+      <h3>Final round: coding</h3>
+      <p id="aiCodeTask"></p>
+      <textarea id="aiCode" rows="12" style="font-family:monospace" spellcheck="false"></textarea>
+      <div class="btnrow">
+        <button type="button" class="btn" id="btnAiRun">Run tests</button>
+        <button type="button" class="btn btn-primary" id="btnAiCodeSubmit">Submit code</button>
+      </div>
+      <div id="aiCodeResults"></div>
+    </div>
     <p class="fine">The AI checks your answer against the key points a strong answer covers, then tells you what was missing. Proctoring stays on: tab switches, focus loss and fullscreen exit still count as violations. The session is recorded on this device and the video file downloads when the interview ends.</p>
   </div>
 
@@ -252,8 +266,10 @@
       <span class="t" id="timer">10:00</span>
       <span class="chip" id="chipStrikes">Violations: 0/3</span>
       <span class="chip" id="chipFlags">Flags: 0</span>
+      <span class="chip" id="chipLink">Interviewer link: not connected</span>
       <button type="button" class="btn hidden" id="btnHearInt2">Tap to hear the interviewer</button>
     </div>
+    <p class="fine" id="proctorLast">Proctor is watching: tab switches, focus loss, fullscreen exit, face, movement, shortcuts.</p>
     <p class="fine" id="candVoiceStatus2"></p>
     <div class="fsdemand hidden" id="fsDemand">
       <div><b>Fullscreen exited.</b> Real tools keep the test in fullscreen the whole time.</div>
@@ -439,6 +455,13 @@
     sendPeer({ t: 'log', seq: seq, kind: kind, text: text, time: stamp(), snap: snap });
     var la = $('mLastAct');
     if (la && (kind === 'act' || kind === 'flag' || kind === 'severe')) la.textContent = 'Last candidate activity: ' + text + ' (' + stamp() + ')';
+    if (kind === 'flag' || kind === 'severe') {
+      var label = (kind === 'severe' ? 'VIOLATION: ' : 'FLAG: ') + text + ' (' + stamp() + ')';
+      var pl = $('proctorLast'); if (pl) { pl.textContent = label; pl.style.color = 'var(--red)'; pl.style.fontWeight = '700'; }
+      var ale = $('aiLastEvent'); if (ale) { ale.textContent = label; ale.style.color = 'var(--red)'; ale.style.fontWeight = '700'; }
+      var as = $('aiStrikes'); if (as) as.textContent = 'Violations: ' + strikes + '/' + MAX_STRIKES;
+      var af = $('aiFlags'); if (af) af.textContent = 'Flags: ' + flagCount;
+    }
     if (document.body.classList.contains('interviewer')) showAlert(kind, text, stamp());
     updateChips();
   }
@@ -1235,7 +1258,7 @@
         motionSamples++;
         motionSum += avgDiff;
         sendChips();
-        if (nowMs - lastMotion > 45000 && nowMs - lastStillFlag > 60000) {
+        if (nowMs - lastMotion > 30000 && nowMs - lastStillFlag > 60000) {
           lastStillFlag = nowMs;
           addLog('flag', 'No movement in front of the camera for 45 seconds');
         }
@@ -1269,7 +1292,7 @@
     }
     if (count === 0) faceMissCount++;
     else faceMissCount = 0;
-    if (faceMissCount >= 4 && nowMs - lastFaceFlag > 30000) {
+    if (faceMissCount >= 2 && nowMs - lastFaceFlag > 20000) {
       lastFaceFlag = nowMs;
       faceMissCount = 0;
       addLog('flag', 'Face not clearly visible in the camera (' + engine + ')');
@@ -1526,6 +1549,9 @@
     $('reportCard').classList.add('hidden');
     $('testCard').classList.add('hidden');
     $('aiCard').classList.add('hidden');
+    $('aiCoding').classList.add('hidden');
+    $('aiAnswer').classList.remove('hidden');
+    $('btnAiDictate').classList.remove('hidden');
     $('aiDetail').innerHTML = '';
     aiResults = []; aiIdx = 0;
     window.clearInterval(aiTimerInt);
@@ -1685,6 +1711,7 @@
       peerConn = conn;
       conn.on('open', function () {
         $('candPeerStatus').textContent = 'Interviewer connected. They now see your camera, screen, taps, answers, flags and snapshots live.';
+        var cl = $('chipLink'); if (cl) cl.textContent = 'Interviewer link: connected';
         startHeartbeat();
         sendChips();
         var snap0 = grabFrame();
@@ -1703,7 +1730,7 @@
           sendChips();
         }
       });
-      conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; });
+      conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; var cl = $('chipLink'); if (cl) cl.textContent = 'Interviewer link: not connected'; });
     });
     peer.on('call', function (call) {
       call.answer(camStream || undefined);
@@ -2217,7 +2244,7 @@
     $('aiAnswer').disabled = true;
     $('btnAiSubmit').classList.add('hidden');
     $('btnAiNext').classList.remove('hidden');
-    $('btnAiNext').textContent = aiIdx === AI_QS.length - 1 ? 'Finish interview' : 'Next question';
+    $('btnAiNext').textContent = aiIdx === AI_QS.length - 1 ? 'Go to coding round' : 'Next question';
     var fb = $('aiFeedback');
     fb.innerHTML = '';
     var h = document.createElement('p');
@@ -2277,7 +2304,7 @@
     $('verdict').textContent = lastReport.verdict;
     var sg = $('sumGrid');
     sg.innerHTML = '';
-    [['AI answer score', avg + '%'], ['Questions answered', aiResults.length + ' of ' + AI_QS.length], ['Violations', strikes + ' of ' + MAX_STRIKES], ['Flags', String(flagCount)], ['Face visible', facePct === null ? 'Not measured' : facePct + '% of checks'], ['Movement', movement]].forEach(function (pair) {
+    [['AI answer score', avg + '%'], ['Rounds completed', aiResults.length + ' of ' + (AI_QS.length + 1)], ['Violations', strikes + ' of ' + MAX_STRIKES], ['Flags', String(flagCount)], ['Face visible', facePct === null ? 'Not measured' : facePct + '% of checks'], ['Movement', movement]].forEach(function (pair) {
       var d = document.createElement('div');
       d.className = 'sumitem';
       var n = document.createElement('span'); n.textContent = pair[0];
@@ -2320,8 +2347,87 @@
   $('btnAiSubmit').addEventListener('click', function () { aiCheck(false); });
   $('btnAiNext').addEventListener('click', function () {
     aiIdx += 1;
-    if (aiIdx >= AI_QS.length) { submit('You submitted'); } else { aiAsk(); }
+    if (aiIdx >= AI_QS.length) { aiCodingStage(); } else { aiAsk(); }
   });
+  var AI_CODE = {
+    task: 'Write a function summarizePayments(payments). It receives an array of payments, each like { amount: 200, status: "success" } or { amount: 50, status: "failed" }. Return an object { total, successCount, failedCount }: total is the sum of amounts of successful payments only; successCount and failedCount count successful and failed payments. Ignore invalid entries completely: an amount that is not a positive number, or a status that is neither "success" nor "failed". An empty array returns all zeros. This is the same kind of summary a data platform builds from payment records.',
+    starter: 'function summarizePayments(payments) {\n  // your code here\n}\n',
+    tests: [
+      { name: 'Mixed success and failed', input: [[{ amount: 100, status: 'success' }, { amount: 50, status: 'failed' }, { amount: 200, status: 'success' }]], expect: { total: 300, successCount: 2, failedCount: 1 } },
+      { name: 'Empty array', input: [[]], expect: { total: 0, successCount: 0, failedCount: 0 } },
+      { name: 'Invalid entries ignored', input: [[{ amount: -5, status: 'success' }, { amount: 'x', status: 'success' }, { amount: 75, status: 'success' }, { amount: 10, status: 'pending' }]], expect: { total: 75, successCount: 1, failedCount: 0 } }
+    ],
+    model: 'Loop once: skip entries whose amount is not a positive number or whose status is not success/failed; add success amounts to total and count both kinds. Return { total, successCount, failedCount }.'
+  };
+  function aiCodingStage() {
+    $('aiProgress').textContent = 'Final round: coding';
+    $('aiQuestion').textContent = 'Coding round';
+    $('aiAnswer').classList.add('hidden');
+    $('btnAiSubmit').classList.add('hidden');
+    $('btnAiNext').classList.add('hidden');
+    $('btnAiDictate').classList.add('hidden');
+    $('aiFeedback').innerHTML = '';
+    $('aiCoding').classList.remove('hidden');
+    $('aiCodeTask').textContent = AI_CODE.task;
+    $('aiCode').value = AI_CODE.starter;
+    $('aiCodeResults').innerHTML = '';
+    aiSeconds = 600;
+    aiTimerTick();
+    window.clearInterval(aiTimerInt);
+    aiTimerInt = window.setInterval(function () {
+      aiSeconds -= 1;
+      aiTimerTick();
+      if (aiSeconds <= 0) { window.clearInterval(aiTimerInt); aiCodeSubmit(true); }
+    }, 1000);
+    aiSpeak('Final round. Coding. ' + AI_CODE.task);
+    addLog('act', 'AI coding round started');
+    $('aiCoding').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function aiRunTests() {
+    var code = $('aiCode').value;
+    var fn = null, err = null;
+    try { fn = new Function(code + '\n;return summarizePayments;')(); } catch (e) { err = e; }
+    var results = [];
+    if (err || typeof fn !== 'function') {
+      return { results: [], error: err ? String(err.message || err) : 'summarizePayments is not defined. Keep the function name exactly summarizePayments.' };
+    }
+    AI_CODE.tests.forEach(function (t) {
+      var got = null, terr = null;
+      try { got = fn.apply(null, JSON.parse(JSON.stringify(t.input))); } catch (e) { terr = e; }
+      var pass = !terr && got && got.total === t.expect.total && got.successCount === t.expect.successCount && got.failedCount === t.expect.failedCount;
+      results.push({ name: t.name, pass: pass, got: terr ? 'Error: ' + (terr.message || terr) : JSON.stringify(got), expect: JSON.stringify(t.expect) });
+    });
+    return { results: results, error: null };
+  }
+  function aiShowCodeResults(run) {
+    var box = $('aiCodeResults');
+    box.innerHTML = '';
+    if (run.error) {
+      var p = document.createElement('p');
+      p.innerHTML = '<span class="fbmiss">Code error:</span> ' + run.error;
+      box.appendChild(p);
+      return;
+    }
+    run.results.forEach(function (r) {
+      var p = document.createElement('p');
+      p.innerHTML = (r.pass ? '<span class="fbok">PASS</span> ' : '<span class="fbmiss">FAIL</span> ') + r.name + (r.pass ? '' : ' — expected ' + r.expect + ', got ' + r.got);
+      box.appendChild(p);
+    });
+  }
+  function aiCodeSubmit(timedOut) {
+    window.clearInterval(aiTimerInt);
+    var run = aiRunTests();
+    aiShowCodeResults(run);
+    var passed = run.results.filter(function (r) { return r.pass; }).length;
+    var score = run.error ? 0 : Math.round(100 * passed / AI_CODE.tests.length);
+    var missing = run.error ? ['Code runs without errors'] : run.results.filter(function (r) { return !r.pass; }).map(function (r) { return r.name + ' case'; });
+    aiResults.push({ q: 'Coding: summarizePayments (data platform round)', answer: $('aiCode').value, covered: run.results.filter(function (r) { return r.pass; }).map(function (r) { return r.name; }), missing: missing, score: score, model: AI_CODE.model });
+    addLog('act', 'AI checked coding round: ' + passed + ' of ' + AI_CODE.tests.length + ' tests passed' + (timedOut ? ' (time up)' : ''));
+    aiSpeak(score === 100 ? 'All tests passed. Coding round complete.' : 'Coding round scored ' + score + ' percent. ' + passed + ' of ' + AI_CODE.tests.length + ' tests passed.');
+    window.setTimeout(function () { submit('You submitted'); }, 2500);
+  }
+  $('btnAiRun').addEventListener('click', function () { aiShowCodeResults(aiRunTests()); });
+  $('btnAiCodeSubmit').addEventListener('click', function () { aiCodeSubmit(false); });
   $('btnAiDictate').addEventListener('click', function () {
     if (aiListening) { aiStopDictate(); } else { aiStartDictate(); }
   });
@@ -2383,6 +2489,8 @@
     if (nowMs - lastSetupNotice < 10000) return;
     lastSetupNotice = nowMs;
     addLog('info', what + ' (setup phase — not counted as a violation)');
+    var sp = $('setupProctor');
+    if (sp) sp.textContent = 'Proctor noticed: ' + what + ' (' + stamp() + '). During the test this counts as a violation.';
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) setupNotice('Candidate left the test tab'); });
   window.addEventListener('blur', function () { setupNotice('Candidate window lost focus'); });
