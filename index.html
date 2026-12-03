@@ -72,6 +72,7 @@
   .lrow.flag { color: var(--red); }
   .lrow.severe { color: var(--red); font-weight: 700; }
   .lrow.ok { color: var(--teal); font-weight: 600; }
+  .lrow.act { color: var(--teal); }
   .ltime { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   .lbody { flex: 1 1 auto; }
   .snap { display: block; width: 120px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--hair); }
@@ -263,7 +264,7 @@
   </div>
   <aside class="card" id="monitorPanel">
     <h2 style="margin-top:0">Interviewer monitor</h2>
-    <p class="sub">Live view of the candidate on this device. Every violation, flag and snapshot appears here the moment it happens — this is what a reviewer checks.</p>
+    <p class="sub">Live view of the candidate. Every tap, answer, key press, violation, flag and snapshot appears here the moment it happens — this is what a reviewer checks.</p>
     <div id="mAlert" class="mAlert hidden"></div>
     <div class="monTop">
       <div>
@@ -286,7 +287,10 @@
     <div class="btnrow">
       <span class="chip" id="recChip">Recording: starts automatically when the candidate connects</span>
       <a class="btn hidden" id="recDownload" download="candidate-session.webm">Save recording file</a>
+      <button type="button" class="btn" id="btnSaveRecNow">Save recording now</button>
+      <button type="button" class="btn" id="btnSaveReportTop">Save report file</button>
     </div>
+    <p class="fine">Detected automatically: tab/app switches, window focus loss, fullscreen exit, screen-share stop, window resize (split-screen/overlay), second display, picture-in-picture, developer tools, copy/paste/right-click, shortcut combos, dragged-in content, face missing/multiple faces, stillness, dark camera, voice on mic, 3-minute idle. The live screen share shows the interviewer any other app the candidate opens. A phone or second device is caught through the camera and mic checks — no browser page can see inside another device.</p>
     <p class="fine" id="recStatus">The session records automatically (candidate face + screen + both voices) and the video file saves on this device when the session ends. Nothing is uploaded anywhere.</p>
     <div class="chips">
       <span class="chip" id="mPhase">Phase: setup</span>
@@ -297,11 +301,13 @@
       <span class="chip" id="mFlags">Flags: 0</span>
       <span class="chip" id="mScore">Answered: 0/6</span>
       <span class="chip" id="mFace">Face: —</span>
+      <span class="chip" id="mLink">Link: not connected</span>
       <span class="chip">Candidate mic <span class="micbar"><span class="micfill" id="mMicFill"></span></span></span>
     </div>
     <h3>Latest camera snapshot</h3>
     <img id="mSnap" alt="Latest camera snapshot of the candidate">
     <p class="fine" id="mSnapText">No snapshot yet. Snapshots are taken at every flag and every 60 seconds during the test.</p>
+    <p class="fine" id="mLastAct">Last candidate activity: none yet. Taps, answers, key presses, flags and snapshots appear here the moment they happen.</p>
     <h3>Live events</h3>
     <div class="log mlog" id="mLog"></div>
     <div id="mReport" class="hidden">
@@ -349,6 +355,7 @@
   var timerInt = null, analysisInt = null, devtoolsInt = null, snapInt = null;
   var routineSnaps = [];
   var eventLog = [];
+  var logSeq = 0, lastLogSeq = 0, lastActText = '', lastActAt = 0, lastMsgAt = 0, heartbeatInt = null;
   var faceState = '—', faceSamples = 0, faceVisibleSamples = 0;
   var motionSamples = 0, motionSum = 0, micLevel = 0;
   var hadFullscreen = false;
@@ -357,6 +364,7 @@
   try { if ('FaceDetector' in window) faceDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 5 }); } catch (e) { faceDetector = null; }
   var prevFrame = null;
   var lastMotion = 0, lastDarkFlag = 0, lastStillFlag = 0, lastFaceFlag = 0, lastAudioFlag = 0, lastDevtoolsFlag = 0;
+  var lastFocusFlag = 0, extendedFlagged = false;
   var faceMissCount = 0, loudSince = 0;
   var testStartAt = null, lastMouseLeft = 0, lastResizeFlag = 0, lastStrikeAt = 0;
 
@@ -366,16 +374,18 @@
   function addLog(kind, text) {
     if (kind === 'flag' || kind === 'severe') flagCount++;
     var snap = (kind === 'flag' || kind === 'severe') ? grabFrame() : null;
-    eventLog.push({ time: stamp(), kind: kind, text: text, snap: snap });
+    var seq = ++logSeq;
+    eventLog.push({ seq: seq, time: stamp(), kind: kind, text: text, snap: snap });
+    if (kind === 'act' || kind === 'flag' || kind === 'severe') { lastActText = text; lastActAt = Date.now(); }
     var log = $('log');
     var row = document.createElement('div');
-    row.className = 'lrow ' + (kind === 'severe' ? 'severe' : kind === 'flag' ? 'flag' : kind === 'ok' ? 'ok' : '');
+    row.className = 'lrow ' + (kind === 'severe' ? 'severe' : kind === 'flag' ? 'flag' : kind === 'ok' ? 'ok' : kind === 'act' ? 'act' : '');
     var t = document.createElement('span');
     t.className = 'ltime';
     t.textContent = stamp();
     var b = document.createElement('span');
     b.className = 'lbody';
-    b.textContent = (kind === 'severe' ? 'VIOLATION: ' : kind === 'flag' ? 'FLAG: ' : '') + text;
+    b.textContent = (kind === 'severe' ? 'VIOLATION: ' : kind === 'flag' ? 'FLAG: ' : kind === 'act' ? 'ACTIVITY: ' : '') + text;
     if (snap) {
       var img = document.createElement('img');
       img.className = 'snap';
@@ -394,7 +404,9 @@
       ms.style.display = 'block';
       $('mSnapText').textContent = 'Snapshot at ' + stamp() + ' — ' + text;
     }
-    sendPeer({ t: 'log', kind: kind, text: text, time: stamp(), snap: snap });
+    sendPeer({ t: 'log', seq: seq, kind: kind, text: text, time: stamp(), snap: snap });
+    var la = $('mLastAct');
+    if (la && (kind === 'act' || kind === 'flag' || kind === 'severe')) la.textContent = 'Last candidate activity: ' + text + ' (' + stamp() + ')';
     if (document.body.classList.contains('interviewer')) showAlert(kind, text, stamp());
     updateChips();
   }
@@ -410,7 +422,7 @@
   }
   function replayEvents() {
     if (!peerConn || !peerConn.open) return;
-    eventLog.forEach(function (ev) { sendPeer({ t: 'log', kind: ev.kind, text: ev.text, time: ev.time, snap: ev.snap }); });
+    eventLog.forEach(function (ev) { sendPeer({ t: 'log', seq: ev.seq, kind: ev.kind, text: ev.text, time: ev.time, snap: ev.snap }); });
     sendChips();
   }
 
@@ -446,6 +458,7 @@
     }
     setChip($('mScore'), scoreTxt, phase === 'done', false);
     setChip($('mFace'), 'Face: ' + faceState, faceState === 'visible', faceState !== 'visible' && faceState !== '—');
+    if (!remoteMode) setChip($('mLink'), 'Link: same device', true, false);
     $('mMicFill').style.width = micLevel + '%';
     sendChips();
   }
@@ -728,10 +741,13 @@
         b.dataset.o = oi;
         b.addEventListener('click', function () {
           if (phase !== 'running') return;
+          var prev = answers[i];
           answers[i] = oi;
           Array.prototype.forEach.call(opts.children, function (c) { c.classList.remove('chosen'); });
           b.classList.add('chosen');
           updateSubmitButton();
+          var nAns = Object.keys(answers).length;
+          addLog('act', (prev === undefined ? 'Candidate answered question ' : prev === oi ? 'Candidate tapped question ' : 'Candidate changed the answer to question ') + (i + 1) + (prev === oi ? ' again' : '') + ' (' + nAns + ' of ' + QUESTIONS.length + ' answered)');
         });
         opts.appendChild(b);
       });
@@ -809,6 +825,9 @@
     document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('dragstart', onDrag, true);
+    document.addEventListener('enterpictureinpicture', onPiP, true);
+    document.addEventListener('drop', onDrop, true);
+    document.addEventListener('dragover', onDragOver, true);
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
@@ -833,7 +852,7 @@
         ms.src = s;
         ms.style.display = 'block';
         $('mSnapText').textContent = 'Routine snapshot at ' + stamp() + ' (every 60 seconds during the test).';
-        sendPeer({ t: 'log', kind: 'info', text: 'Routine camera snapshot', time: stamp(), snap: s });
+        sendPeer({ t: 'log', seq: ++logSeq, kind: 'info', text: 'Routine camera snapshot', time: stamp(), snap: s });
       }
     }, 60000);
   }
@@ -851,6 +870,9 @@
     document.removeEventListener('keyup', onKeyUp, true);
     document.removeEventListener('fullscreenchange', onFs);
     document.removeEventListener('dragstart', onDrag, true);
+    document.removeEventListener('enterpictureinpicture', onPiP, true);
+    document.removeEventListener('drop', onDrop, true);
+    document.removeEventListener('dragover', onDragOver, true);
     window.removeEventListener('beforeunload', onBeforeUnload);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', onOnline);
@@ -889,6 +911,13 @@
   }
   var onCopy = blockEvt('Copy'), onPaste = blockEvt('Paste'), onCut = blockEvt('Cut'), onMenu = blockEvt('Right-click');
   var onDrag = blockEvt('Drag');
+  function onPiP() { if (phase === 'running') addLog('flag', 'Picture-in-picture window opened (floating video or app window)'); }
+  function onDragOver(e) { if (phase === 'running') e.preventDefault(); }
+  function onDrop(e) {
+    if (phase !== 'running') return;
+    e.preventDefault();
+    addLog('flag', 'Content dragged into the test page (text or file from another app)');
+  }
   var lastKeyFlag = {};
   function keyThrottled(sig) {
     var nowMs = Date.now();
@@ -1146,6 +1175,14 @@
           lastIdleFlag = nowMs;
           addLog('flag', 'No keyboard or mouse activity for 3 minutes');
         }
+        if (!document.hasFocus() && nowMs - lastFocusFlag > 30000) {
+          lastFocusFlag = nowMs;
+          addLog('flag', 'Test window is not the active window — another app or overlay may be in front');
+        }
+        if (window.screen && screen.isExtended && !extendedFlagged) {
+          extendedFlagged = true;
+          addLog('flag', 'Second display detected on this system');
+        }
         if (faceDetector) {
           detectFaces(video, skinRatio);
         } else {
@@ -1388,12 +1425,12 @@
     fl.innerHTML = '';
     (r.events || []).forEach(function (ev) {
       var row = document.createElement('div');
-      row.className = 'lrow ' + (ev.kind === 'severe' ? 'severe' : ev.kind === 'flag' ? 'flag' : ev.kind === 'ok' ? 'ok' : '');
+      row.className = 'lrow ' + (ev.kind === 'severe' ? 'severe' : ev.kind === 'flag' ? 'flag' : ev.kind === 'ok' ? 'ok' : ev.kind === 'act' ? 'act' : '');
       var t = document.createElement('span');
       t.className = 'ltime'; t.textContent = ev.time;
       var b = document.createElement('span');
       b.className = 'lbody';
-      b.textContent = (ev.kind === 'severe' ? 'VIOLATION: ' : ev.kind === 'flag' ? 'FLAG: ' : '') + ev.text;
+      b.textContent = (ev.kind === 'severe' ? 'VIOLATION: ' : ev.kind === 'flag' ? 'FLAG: ' : ev.kind === 'act' ? 'ACTIVITY: ' : '') + ev.text;
       if (ev.snap) {
         var img = document.createElement('img');
         img.className = 'snap'; img.src = ev.snap; img.alt = 'Candidate camera snapshot at this event';
@@ -1453,6 +1490,7 @@
   var peer = null, peerConn = null, remoteMode = false, sessionCodeVal = null;
   var camCall = null, screenCall = null, callRetryInt = null, gotCam = false, readyInt = null;
   var camRemote = null, screenRemote = null, lastReport = null;
+  var remoteEvents = [], lastChips = null;
   var ICE_CONFIG = { iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -1490,6 +1528,15 @@
       });
     } catch (e) {}
   }
+  function startHeartbeat() {
+    if (heartbeatInt) return;
+    heartbeatInt = window.setInterval(function () {
+      if (peerConn && peerConn.open) {
+        sendChips();
+        sendPeer({ t: 'ping', time: stamp(), lastAct: lastActText, lastActAt: lastActAt });
+      }
+    }, 3000);
+  }
   function startCallRetry() {
     if (callRetryInt) return;
     callRetryInt = window.setInterval(function () {
@@ -1501,8 +1548,15 @@
   }
   function onPeerData(msg) {
     if (!msg) return;
+    lastMsgAt = Date.now();
+    setChip($('mLink'), 'Link: live · updated ' + stamp(), true, false);
+    if (msg.t === 'ping') {
+      if (msg.lastAct) $('mLastAct').textContent = 'Last candidate activity: ' + msg.lastAct;
+      return;
+    }
     if (msg.t === 'report') { stopRecording(); renderInterviewerReport(msg); return; }
     if (msg.t === 'chips') {
+      lastChips = msg;
       setChip($('mPhase'), 'Phase: ' + msg.phase, msg.phase === 'running', false);
       setChip($('mCam'), 'Camera: ' + (msg.camOn ? 'on' : 'off'), msg.camOn, false);
       setChip($('mMic'), 'Mic: ' + (msg.micOn ? 'on' : 'off'), msg.micOn, false);
@@ -1513,15 +1567,16 @@
       if (msg.face) setChip($('mFace'), 'Face: ' + msg.face, msg.face === 'visible', msg.face !== 'visible' && msg.face !== '—');
       if (typeof msg.micLevel === 'number') $('mMicFill').style.width = msg.micLevel + '%';
     } else if (msg.t === 'log') {
+      if (msg.seq) { if (msg.seq <= lastLogSeq) return; lastLogSeq = msg.seq; }
       var mlog = $('mLog');
       var row = document.createElement('div');
-      row.className = 'lrow ' + (msg.kind === 'severe' ? 'severe' : msg.kind === 'flag' ? 'flag' : msg.kind === 'ok' ? 'ok' : '');
+      row.className = 'lrow ' + (msg.kind === 'severe' ? 'severe' : msg.kind === 'flag' ? 'flag' : msg.kind === 'ok' ? 'ok' : msg.kind === 'act' ? 'act' : '');
       var t = document.createElement('span');
       t.className = 'ltime';
       t.textContent = msg.time || stamp();
       var b = document.createElement('span');
       b.className = 'lbody';
-      b.textContent = (msg.kind === 'severe' ? 'VIOLATION: ' : msg.kind === 'flag' ? 'FLAG: ' : '') + msg.text;
+      b.textContent = (msg.kind === 'severe' ? 'VIOLATION: ' : msg.kind === 'flag' ? 'FLAG: ' : msg.kind === 'act' ? 'ACTIVITY: ' : '') + msg.text;
       if (msg.snap) {
         var img = document.createElement('img');
         img.className = 'snap';
@@ -1536,6 +1591,7 @@
       row.appendChild(t);
       row.appendChild(b);
       mlog.insertBefore(row, mlog.firstChild);
+      if (msg.kind === 'act' || msg.kind === 'flag' || msg.kind === 'severe') $('mLastAct').textContent = 'Last candidate activity: ' + msg.text + ' (' + (msg.time || stamp()) + ')';
       showAlert(msg.kind, msg.text, msg.time || stamp());
     }
   }
@@ -1544,6 +1600,7 @@
       $('candPeerStatus').textContent = 'The live-link library did not load. Check your internet and reload; same-device practice still works.';
       return;
     }
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; peerConn = null; camCall = null; screenCall = null; }
     sessionCodeVal = makeCode();
     $('sessionCode').textContent = sessionCodeVal;
     $('candPeerStatus').textContent = 'Creating session…';
@@ -1554,11 +1611,12 @@
     peer.on('connection', function (conn) {
       peerConn = conn;
       conn.on('open', function () {
-        $('candPeerStatus').textContent = 'Interviewer connected. They now see your camera, screen, flags and snapshots live.';
+        $('candPeerStatus').textContent = 'Interviewer connected. They now see your camera, screen, taps, answers, flags and snapshots live.';
+        startHeartbeat();
         sendChips();
         var snap0 = grabFrame();
-        if (snap0) sendPeer({ t: 'log', kind: 'info', text: 'Candidate connected — camera snapshot', time: stamp(), snap: snap0 });
-        if (refPhoto) sendPeer({ t: 'log', kind: 'info', text: 'Candidate check-in photo', time: stamp(), snap: refPhoto });
+        if (snap0) sendPeer({ t: 'log', seq: ++logSeq, kind: 'info', text: 'Candidate connected — camera snapshot', time: stamp(), snap: snap0 });
+        if (refPhoto) sendPeer({ t: 'log', seq: ++logSeq, kind: 'info', text: 'Candidate check-in photo', time: stamp(), snap: refPhoto });
         replayEvents();
         callInterviewer('camera');
         if (screenStream) callInterviewer('screen');
@@ -1782,6 +1840,53 @@
   }
   $('btnSaveReport').addEventListener('click', function () { saveReportFile(lastReport); });
   $('btnSaveReportC').addEventListener('click', function () { saveReportFile(lastReport); });
+  function buildPartialReport() {
+    if (lastReport) return lastReport;
+    var evs = remoteMode ? remoteEvents : eventLog;
+    var counts = {};
+    evs.forEach(function (ev) {
+      if (ev.kind !== 'flag' && ev.kind !== 'severe') return;
+      var text = String(ev.text).replace(/ \(violation \d+ of \d+\)$/, '').replace(/ for 45 seconds$/, '');
+      counts[text] = (counts[text] || 0) + 1;
+    });
+    var rp = refPhoto;
+    var snaps = routineSnaps;
+    if (remoteMode) {
+      rp = null; snaps = [];
+      remoteEvents.forEach(function (ev) {
+        if (ev.text === 'Candidate check-in photo' && ev.snap) rp = ev.snap;
+        if (ev.text === 'Routine camera snapshot' && ev.snap) snaps.push({ t: ev.time, src: ev.snap });
+      });
+    }
+    var facePct = (!remoteMode && faceSamples > 0) ? Math.round(100 * faceVisibleSamples / faceSamples) : null;
+    var avgMotion = motionSamples > 0 ? motionSum / motionSamples : 0;
+    var movement = remoteMode || motionSamples === 0 ? 'Not measured' : avgMotion < 0.5 ? 'Very still' : avgMotion < 2 ? 'Normal' : 'High movement';
+    var score = remoteMode ? ((lastChips && lastChips.score !== null && lastChips.score !== undefined) ? lastChips.score : 0)
+      : QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
+    return {
+      verdict: 'Partial report saved mid-session. Score so far: ' + score + ' of ' + QUESTIONS.length + '.',
+      score: score, total: QUESTIONS.length,
+      strikes: remoteMode && lastChips ? lastChips.strikes : strikes, maxStrikes: MAX_STRIKES,
+      flagCount: remoteMode && lastChips ? lastChips.flagCount : flagCount,
+      integrity: 'Session in progress',
+      started: testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : (evs.length ? evs[0].time : '-'),
+      ended: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+      timeUsed: '-', refPhoto: rp, routineSnaps: snaps,
+      facePct: facePct, movement: movement, counts: counts, events: evs
+    };
+  }
+  $('btnSaveReportTop').addEventListener('click', function () { saveReportFile(buildPartialReport()); });
+  $('btnSaveRecNow').addEventListener('click', function () {
+    if (recOn) {
+      stopRecording();
+      $('recStatus').textContent = 'Saving this part of the recording… recording continues in a new part.';
+      window.setTimeout(function () { startRecording(); }, 1600);
+    } else if (camRemote || screenRemote || camStream) {
+      startRecording();
+    } else {
+      $('recStatus').textContent = 'Connect to the candidate first — recording starts automatically on connect.';
+    }
+  });
 
   $('btnUnmute').addEventListener('click', function () {
     var cv = $('mCamVideo');
@@ -1802,6 +1907,9 @@
     }
     remoteMode = true;
     gotCam = false;
+    lastLogSeq = 0;
+    lastMsgAt = 0;
+    setChip($('mLink'), 'Link: connecting…', false, false);
     $('intPeerStatus').textContent = 'Connecting to the candidate…';
     peer = new Peer({ config: ICE_CONFIG });
     peer.on('open', function () {
@@ -1928,6 +2036,53 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) setupNotice('Candidate left the test tab'); });
   window.addEventListener('blur', function () { setupNotice('Candidate window lost focus'); });
+
+  // Candidate activity stream: taps, key presses and scrolling are logged as
+  // activity events so the interviewer sees the candidate doing things live,
+  // not only flags. Activity never counts as a flag or a strike.
+  var lastTapAct = 0, lastKeyAct = 0, lastScrollAct = 0;
+  function noteTapActivity(e) {
+    if (role !== 'candidate' || phase === 'done') return;
+    var tgt = e.target;
+    if (tgt && tgt.closest && tgt.closest('.opt')) return; // the answer handler logs this precisely
+    var nowMs = Date.now();
+    if (nowMs - lastTapAct < 4000) return;
+    lastTapAct = nowMs;
+    var btn = tgt && tgt.closest ? tgt.closest('button') : null;
+    if (btn) {
+      var label = (btn.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      addLog('act', 'Candidate tapped the "' + label + '" button');
+    } else {
+      addLog('act', 'Candidate tapped/clicked on the screen');
+    }
+  }
+  function noteKeyActivity(e) {
+    if (role !== 'candidate' || phase === 'done') return;
+    if (e.target && e.target.id === 'hkBox') return;
+    var k = (e.key || '').toLowerCase();
+    if (k === 'shift' || k === 'control' || k === 'alt' || k === 'meta') return;
+    var nowMs = Date.now();
+    if (nowMs - lastKeyAct < 5000) return;
+    lastKeyAct = nowMs;
+    addLog('act', 'Candidate is pressing keys on the keyboard');
+  }
+  function noteScrollActivity() {
+    if (role !== 'candidate' || phase !== 'running') return;
+    var nowMs = Date.now();
+    if (nowMs - lastScrollAct < 10000) return;
+    lastScrollAct = nowMs;
+    addLog('act', 'Candidate scrolled the test page');
+  }
+  document.addEventListener('pointerdown', noteTapActivity, { capture: true, passive: true });
+  document.addEventListener('keydown', noteKeyActivity, { capture: true, passive: true });
+  window.addEventListener('scroll', noteScrollActivity, { passive: true });
+
+  // Interviewer side: if the candidate's updates stop, say so instead of looking frozen.
+  window.setInterval(function () {
+    if (!remoteMode || !lastMsgAt) return;
+    var age = Math.round((Date.now() - lastMsgAt) / 1000);
+    if (age > 10) setChip($('mLink'), 'Link: no updates for ' + age + 's — candidate page may be closed', false, true);
+  }, 2000);
 
   // Hidden self-test: append ?selftest=1 to the URL to auto-run every step (used for verification).
   if (/[?&]selftest=1/.test(location.search)) {
