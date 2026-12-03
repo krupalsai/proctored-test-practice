@@ -115,6 +115,8 @@
   .mlog { max-height: 340px; overflow: auto; }
   .mvideo { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16/9; object-fit: cover; display: block; }
   .monTop { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .mAlert { border-radius: 8px; padding: 12px 14px; font-weight: 700; margin: 10px 0; background: #fbe7e9; color: #8c1d2f; border: 1px solid #e5a3ad; }
+  .mAlert.flag { background: #fdf3e0; color: #7a5410; border-color: #e8cf9a; }
   @media (max-width: 700px) { .monTop { grid-template-columns: 1fr; } }
   #mSnap { width: 100%; border-radius: 8px; border: 1px solid var(--hair); display: none; }
   @media (max-width: 900px) { body.interviewer .layout { grid-template-columns: 1fr; } body.interviewer #monitorPanel { position: static; } .rolegrid { grid-template-columns: 1fr; } }
@@ -262,6 +264,7 @@
   <aside class="card" id="monitorPanel">
     <h2 style="margin-top:0">Interviewer monitor</h2>
     <p class="sub">Live view of the candidate on this device. Every violation, flag and snapshot appears here the moment it happens — this is what a reviewer checks.</p>
+    <div id="mAlert" class="mAlert hidden"></div>
     <div class="monTop">
       <div>
         <h3>Candidate face (live)</h3>
@@ -392,7 +395,23 @@
       $('mSnapText').textContent = 'Snapshot at ' + stamp() + ' — ' + text;
     }
     sendPeer({ t: 'log', kind: kind, text: text, time: stamp(), snap: snap });
+    if (document.body.classList.contains('interviewer')) showAlert(kind, text, stamp());
     updateChips();
+  }
+  var alertTimer = null;
+  function showAlert(kind, text, time) {
+    if (kind !== 'severe' && kind !== 'flag') return;
+    var a = $('mAlert');
+    a.className = 'mAlert' + (kind === 'flag' ? ' flag' : '');
+    a.textContent = (kind === 'severe' ? 'VIOLATION ' : 'FLAG ') + time + ' — ' + text;
+    if (kind === 'severe' && navigator.vibrate) navigator.vibrate(200);
+    if (alertTimer) window.clearTimeout(alertTimer);
+    alertTimer = window.setTimeout(function () { a.classList.add('hidden'); }, 15000);
+  }
+  function replayEvents() {
+    if (!peerConn || !peerConn.open) return;
+    eventLog.forEach(function (ev) { sendPeer({ t: 'log', kind: ev.kind, text: ev.text, time: ev.time, snap: ev.snap }); });
+    sendChips();
   }
 
   function grabFrame() {
@@ -1517,6 +1536,7 @@
       row.appendChild(t);
       row.appendChild(b);
       mlog.insertBefore(row, mlog.firstChild);
+      showAlert(msg.kind, msg.text, msg.time || stamp());
     }
   }
   $('btnCreateCode').addEventListener('click', function () {
@@ -1539,12 +1559,14 @@
         var snap0 = grabFrame();
         if (snap0) sendPeer({ t: 'log', kind: 'info', text: 'Candidate connected — camera snapshot', time: stamp(), snap: snap0 });
         if (refPhoto) sendPeer({ t: 'log', kind: 'info', text: 'Candidate check-in photo', time: stamp(), snap: refPhoto });
+        replayEvents();
         callInterviewer('camera');
         if (screenStream) callInterviewer('screen');
         startCallRetry();
       });
       conn.on('data', function (msg) {
         if (msg && msg.t === 'ready') {
+          replayEvents();
           callInterviewer('camera');
           if (screenStream) callInterviewer('screen');
           sendChips();
@@ -1895,6 +1917,17 @@
   buildQuiz();
   updateChips();
   refreshDevices();
+  // Setup-phase visibility notices: the interviewer sees candidate tab/window leaves even before the test starts.
+  var lastSetupNotice = 0;
+  function setupNotice(what) {
+    if (phase === 'running' || phase === 'done') return;
+    var nowMs = Date.now();
+    if (nowMs - lastSetupNotice < 10000) return;
+    lastSetupNotice = nowMs;
+    addLog('info', what + ' (setup phase — not counted as a violation)');
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) setupNotice('Candidate left the test tab'); });
+  window.addEventListener('blur', function () { setupNotice('Candidate window lost focus'); });
 
   // Hidden self-test: append ?selftest=1 to the URL to auto-run every step (used for verification).
   if (/[?&]selftest=1/.test(location.search)) {
