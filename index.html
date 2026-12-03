@@ -336,7 +336,7 @@
       <button type="button" class="btn" id="btnSaveRecNow">Save recording now</button>
       <button type="button" class="btn" id="btnSaveReportTop">Save report file</button>
     </div>
-    <p class="fine">Detected automatically: tab/app switches, window focus loss, fullscreen exit, screen-share stop, window resize (split-screen/overlay), second display, picture-in-picture, developer tools, copy/paste/right-click, shortcut combos, dragged-in content, face missing/multiple faces, stillness, dark camera, voice on mic, 3-minute idle. The live screen share shows the interviewer any other app the candidate opens. A phone or second device is caught through the camera and mic checks — no browser page can see inside another device.</p>
+    <p class="fine">Detected automatically: tab/app switches, window focus loss, fullscreen exit, screen-share stop, window resize (split-screen/overlay), second display, picture-in-picture, developer tools, copy/paste/right-click, shortcut combos, dragged-in content, face missing/multiple faces, looking away from the screen (approximate gaze check where the browser supports face detection), stillness, dark camera, voice on mic, 3-minute idle. The live screen share shows the interviewer any other app the candidate opens. A phone or second device is caught through the camera and mic checks — no browser page can see inside another device.</p>
     <p class="fine" id="recStatus">The session records automatically (candidate face + screen + both voices) and the video file saves on this device when the session ends. Nothing is uploaded anywhere.</p>
     <div class="chips">
       <span class="chip" id="mPhase">Phase: setup</span>
@@ -1267,12 +1267,36 @@
   }
 
   var fdBusy = false;
+  var gazeBase = null, gazeSamples = 0, awayCount = 0, lastGazeFlag = 0;
   function detectFaces(video, skinRatio) {
     if (fdBusy) return;
     fdBusy = true;
     faceDetector.detect(video).then(function (faces) {
       fdBusy = false;
       handleFaceCount(faces.length, 'Face API');
+      // Approximate gaze: calibrate the face position at the start, then flag
+      // sustained turns away from the screen. Webcam gaze is approximate even
+      // in commercial tools, so this is a flag for review, never a strike.
+      if (faces.length === 1 && video.videoWidth) {
+        var bb = faces[0].boundingBox;
+        var cx = (bb.x + bb.width / 2) / video.videoWidth;
+        var cy = (bb.y + bb.height / 2) / video.videoHeight;
+        if (gazeSamples < 3) {
+          gazeSamples++;
+          gazeBase = gazeBase || { x: 0, y: 0 };
+          gazeBase.x += cx / 3; gazeBase.y += cy / 3;
+        } else {
+          var offX = Math.abs(cx - gazeBase.x);
+          var offY = cy - gazeBase.y;
+          if (offX > 0.16 || offY > 0.12) awayCount++; else awayCount = 0;
+          var nowMs = Date.now();
+          if (awayCount >= 2 && nowMs - lastGazeFlag > 30000) {
+            lastGazeFlag = nowMs;
+            awayCount = 0;
+            addLog('flag', 'Looking away from the screen for a while (approximate gaze check)');
+          }
+        }
+      }
     }).catch(function () {
       fdBusy = false;
       handleFaceCount(skinRatio < 0.02 ? 0 : 1, 'approximate check');
@@ -1536,6 +1560,7 @@
     routineSnaps = [];
     eventLog = [];
     faceState = '—'; faceSamples = 0; faceVisibleSamples = 0;
+    gazeBase = null; gazeSamples = 0; awayCount = 0;
     motionSamples = 0; motionSum = 0;
     $('mReport').classList.add('hidden');
     $('mLog').innerHTML = '';
