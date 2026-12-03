@@ -263,6 +263,8 @@
       <span class="chip" id="mStrikes">Violations: 0/3</span>
       <span class="chip" id="mFlags">Flags: 0</span>
       <span class="chip" id="mScore">Answered: 0/6</span>
+      <span class="chip" id="mFace">Face: —</span>
+      <span class="chip">Mic level <span class="micbar"><span class="micfill" id="mMicFill"></span></span></span>
     </div>
     <h3>Candidate camera (live)</h3>
     <video id="mCamVideo" class="mvideo" autoplay playsinline muted></video>
@@ -319,6 +321,8 @@
   var timerInt = null, analysisInt = null, devtoolsInt = null, snapInt = null;
   var routineSnaps = [];
   var eventLog = [];
+  var faceState = '—', faceSamples = 0, faceVisibleSamples = 0;
+  var motionSamples = 0, motionSum = 0, micLevel = 0;
   var hadFullscreen = false;
   var lastActivity = 0, lastIdleFlag = 0;
   var faceDetector = null;
@@ -397,6 +401,8 @@
       scoreTxt = 'Score: ' + sc + '/' + QUESTIONS.length;
     }
     setChip($('mScore'), scoreTxt, phase === 'done', false);
+    setChip($('mFace'), 'Face: ' + faceState, faceState === 'visible', faceState !== 'visible' && faceState !== '—');
+    $('mMicFill').style.width = micLevel + '%';
     sendChips();
   }
   function setChip(el, text, on, bad) {
@@ -580,7 +586,8 @@
           sum += v * v;
         }
         var rms = Math.sqrt(sum / buf.length);
-        $('micFill').style.width = Math.min(100, Math.round(rms * 600)) + '%';
+        micLevel = Math.min(100, Math.round(rms * 600));
+        $('micFill').style.width = micLevel + '%';
         var nowMs = Date.now();
         if (rms > 0.05) {
           if (loudSince === 0) loudSince = nowMs;
@@ -1101,6 +1108,9 @@
           handleFaceCount(skinRatio < 0.02 ? 0 : 1, 'approximate check');
         }
         if (avgDiff > 4) lastMotion = nowMs;
+        motionSamples++;
+        motionSum += avgDiff;
+        sendChips();
         if (nowMs - lastMotion > 45000 && nowMs - lastStillFlag > 60000) {
           lastStillFlag = nowMs;
           addLog('flag', 'No movement in front of the camera for 45 seconds');
@@ -1123,6 +1133,10 @@
   }
   function handleFaceCount(count, engine) {
     var nowMs = Date.now();
+    faceSamples++;
+    if (count >= 1) faceVisibleSamples++;
+    faceState = count > 1 ? 'multiple faces' : count === 1 ? 'visible' : 'not visible';
+    updateChips();
     if (count > 1 && nowMs - lastFaceFlag > 30000) {
       lastFaceFlag = nowMs;
       faceMissCount = 0;
@@ -1213,6 +1227,11 @@
     sumCell('Violations', strikes + ' of ' + MAX_STRIKES);
     sumCell('Flags', String(flagCount));
     sumCell('Integrity', integrity);
+    var facePct = faceSamples > 0 ? Math.round(100 * faceVisibleSamples / faceSamples) : null;
+    var avgMotion = motionSamples > 0 ? motionSum / motionSamples : 0;
+    var movement = motionSamples === 0 ? 'Not measured' : avgMotion < 0.5 ? 'Very still' : avgMotion < 2 ? 'Normal' : 'High movement';
+    sumCell('Face visible', facePct === null ? 'Not measured' : facePct + '% of checks');
+    sumCell('Movement', movement);
 
     var counts = {};
     Array.prototype.forEach.call($('log').children, function (row) {
@@ -1260,6 +1279,7 @@
       started: testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : '-',
       ended: endAt.toLocaleTimeString('en-IN', { hour12: false }),
       timeUsed: usedStr, refPhoto: refPhoto, routineSnaps: routineSnaps,
+      facePct: facePct, movement: movement,
       counts: counts, events: eventLog
     };
     sendPeer(packet);
@@ -1292,6 +1312,8 @@
     cell('Violations', r.strikes + ' of ' + r.maxStrikes);
     cell('Flags', String(r.flagCount));
     cell('Integrity', r.integrity);
+    cell('Face visible', (r.facePct === null || r.facePct === undefined) ? 'Not measured' : r.facePct + '% of checks');
+    cell('Movement', r.movement || 'Not measured');
     var strip = $('mSnapStrip');
     strip.innerHTML = '';
     (r.routineSnaps || []).forEach(function (s) {
@@ -1350,6 +1372,8 @@
     prevFrame = null;
     routineSnaps = [];
     eventLog = [];
+    faceState = '—'; faceSamples = 0; faceVisibleSamples = 0;
+    motionSamples = 0; motionSum = 0;
     $('mReport').classList.add('hidden');
     $('mLog').innerHTML = '';
     hadFullscreen = false;
@@ -1402,7 +1426,7 @@
   function sendChips() {
     var score = null;
     if (phase === 'done') score = QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
-    sendPeer({ t: 'chips', phase: phase, camOn: camOn, micOn: micOn, screenOn: screenOn, strikes: strikes, flagCount: flagCount, answered: Object.keys(answers).length, score: score });
+    sendPeer({ t: 'chips', phase: phase, camOn: camOn, micOn: micOn, screenOn: screenOn, strikes: strikes, flagCount: flagCount, answered: Object.keys(answers).length, score: score, face: faceState, micLevel: micLevel });
   }
   function callInterviewer(kind) {
     if (!peer || !peerConn || !peerConn.open) return;
@@ -1440,6 +1464,8 @@
       setChip($('mStrikes'), 'Violations: ' + msg.strikes + '/' + MAX_STRIKES, false, msg.strikes > 0);
       setChip($('mFlags'), 'Flags: ' + msg.flagCount, false, msg.flagCount > 0);
       setChip($('mScore'), msg.score === null || msg.score === undefined ? 'Answered: ' + msg.answered + '/' + QUESTIONS.length : 'Score: ' + msg.score + '/' + QUESTIONS.length, msg.score !== null && msg.score !== undefined, false);
+      if (msg.face) setChip($('mFace'), 'Face: ' + msg.face, msg.face === 'visible', msg.face !== 'visible' && msg.face !== '—');
+      if (typeof msg.micLevel === 'number') $('mMicFill').style.width = msg.micLevel + '%';
     } else if (msg.t === 'log') {
       var mlog = $('mLog');
       var row = document.createElement('div');
@@ -1483,6 +1509,9 @@
       conn.on('open', function () {
         $('candPeerStatus').textContent = 'Interviewer connected. They now see your camera, screen, flags and snapshots live.';
         sendChips();
+        var snap0 = grabFrame();
+        if (snap0) sendPeer({ t: 'log', kind: 'info', text: 'Candidate connected — camera snapshot', time: stamp(), snap: snap0 });
+        if (refPhoto) sendPeer({ t: 'log', kind: 'info', text: 'Candidate check-in photo', time: stamp(), snap: refPhoto });
         callInterviewer('camera');
         if (screenStream) callInterviewer('screen');
         startCallRetry();
