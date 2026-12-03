@@ -8,10 +8,13 @@ Open the live page in Chrome or Edge on a laptop/desktop:
 
 https://krupalsai.github.io/proctored-test-practice/
 
-1. Allow camera + microphone when asked.
-2. Share your **entire screen** (not a single tab or window).
-3. Capture the check-in photo.
-4. Start the test and sit the full 10 minutes without switching tabs. Aim for **0 violations**.
+1. First pick your side: **Candidate** (you take the test) or **Interviewer** (you watch the live monitor panel — camera status, violations, flags and snapshots as they happen, on the same device).
+2. Allow camera + microphone when asked.
+3. Share your **entire screen** (not a single tab or window).
+4. Capture the check-in photo.
+5. Start the test and sit the full 10 minutes without switching tabs. Aim for **0 violations**.
+
+If the camera shows "device not found": plug in the USB webcam, turn ON Windows Settings → Privacy & security → Camera and Microphone, close other apps using the camera (Meet, Zoom, Teams), then tap Allow camera + mic again.
 
 The 6 questions are simple aptitude averages. The score is not the point — the point is proving your camera, mic, screen share and fullscreen setup works before the real test, and learning which keys and actions real proctoring tools flag.
 

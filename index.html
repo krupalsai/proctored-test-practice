@@ -96,13 +96,38 @@
   .snapcell { text-align: center; }
   .snapcell img { width: 96px; border-radius: 6px; border: 1px solid var(--hair); display: block; }
   .snapt { font-size: 11px; color: var(--ink2); margin-top: 2px; }
+  .rolegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+  .rolebtn { text-align: left; padding: 18px; border-radius: 12px; }
+  .rolebtn b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .rolebtn span { color: var(--ink2); font-size: 13px; line-height: 1.45; display: block; }
+  body.norole #setupCard, body.norole #trainerCard { display: none; }
+  body.interviewer .wrap { max-width: 1180px; }
+  body.interviewer .layout { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 16px; align-items: start; }
+  #monitorPanel { display: none; }
+  body.interviewer #monitorPanel { display: block; position: sticky; top: 12px; }
+  #monitorPanel h3 { margin: 16px 0 8px; font-size: 15px; }
+  .mlog { max-height: 340px; overflow: auto; }
+  #mSnap { width: 100%; border-radius: 8px; border: 1px solid var(--hair); display: none; }
+  @media (max-width: 900px) { body.interviewer .layout { grid-template-columns: 1fr; } body.interviewer #monitorPanel { position: static; } .rolegrid { grid-template-columns: 1fr; } }
 </style>
 </head>
-<body>
+<body class="norole">
 <div class="wrap">
   <h1>Practice proctored test</h1>
   <p class="sub">Proctor-level checks, live flags. A safe practice copy of the proctored tests companies use (Mercer Mettl, Proctorio, Honorlock and similar): it watches your camera, mic, screen share, tabs and window focus the way real tools do, shows every flag as it happens, and auto-submits after 3 violations. Nothing is recorded or uploaded; everything runs on your device and closing the page clears it.</p>
 
+  <div class="card" id="roleCard">
+    <h2 style="margin-top:0">First: who are you?</h2>
+    <p class="sub" id="roleHint">Real proctored tests have two sides. Pick yours to begin.</p>
+    <div class="rolegrid" id="roleGrid">
+      <button type="button" class="btn rolebtn" id="btnRoleCandidate"><b>I am the candidate</b><span>You take the test: system check, check-in photo, then 10 minutes of questions under proctoring rules.</span></button>
+      <button type="button" class="btn rolebtn" id="btnRoleInterviewer"><b>I am the interviewer</b><span>You watch the candidate: live camera status, violations, flags and snapshots in the monitor panel, like a reviewer.</span></button>
+    </div>
+    <div class="btnrow"><button type="button" class="btn hidden" id="btnRoleChange">Change role</button></div>
+  </div>
+
+  <div class="layout">
+  <div class="maincol">
   <div class="card">
     <h2 style="margin-top:0">How the real rules work here</h2>
     <ol class="rules">
@@ -207,6 +232,27 @@
     <div class="log" id="log"></div>
     <p class="fine">Newest first. Snapshots are captured at each flag, like the evidence a human reviewer gets. Everything stays on your device.</p>
   </div>
+  </div>
+  <aside class="card" id="monitorPanel">
+    <h2 style="margin-top:0">Interviewer monitor</h2>
+    <p class="sub">Live view of the candidate on this device. Every violation, flag and snapshot appears here the moment it happens — this is what a reviewer checks.</p>
+    <div class="chips">
+      <span class="chip" id="mPhase">Phase: setup</span>
+      <span class="chip" id="mCam">Camera: off</span>
+      <span class="chip" id="mMic">Mic: off</span>
+      <span class="chip" id="mScreen">Screen: not shared</span>
+      <span class="chip" id="mStrikes">Violations: 0/3</span>
+      <span class="chip" id="mFlags">Flags: 0</span>
+      <span class="chip" id="mScore">Answered: 0/6</span>
+    </div>
+    <h3>Latest camera snapshot</h3>
+    <img id="mSnap" alt="Latest camera snapshot of the candidate">
+    <p class="fine" id="mSnapText">No snapshot yet. Snapshots are taken at every flag and every 60 seconds during the test.</p>
+    <h3>Live events</h3>
+    <div class="log mlog" id="mLog"></div>
+    <p class="fine">Same-device practice: the candidate takes the test on this screen while the interviewer watches this panel. A live link between two separate devices needs a server, which this static page does not have — the end-of-test report is the reviewer record.</p>
+  </aside>
+  </div>
 </div>
 
 <script>
@@ -270,6 +316,14 @@
     row.appendChild(b);
     log.insertBefore(row, log.firstChild);
     $('logCard').classList.remove('hidden');
+    var mlog = $('mLog');
+    if (mlog) mlog.insertBefore(row.cloneNode(true), mlog.firstChild);
+    if (snap) {
+      var ms = $('mSnap');
+      ms.src = snap;
+      ms.style.display = 'block';
+      $('mSnapText').textContent = 'Snapshot at ' + stamp() + ' — ' + text;
+    }
     updateChips();
   }
 
@@ -292,6 +346,18 @@
     setChip($('chipScreen'), 'Screen: ' + (screenOn ? 'sharing' : 'not shared'), screenOn, false);
     setChip($('chipStrikes'), 'Violations: ' + strikes + '/' + MAX_STRIKES, false, strikes > 0);
     setChip($('chipFlags'), 'Flags: ' + flagCount, false, flagCount > 0);
+    setChip($('mPhase'), 'Phase: ' + phase, phase === 'running', false);
+    setChip($('mCam'), 'Camera: ' + (camOn ? 'on' : 'off'), camOn, false);
+    setChip($('mMic'), 'Mic: ' + (micOn ? 'on' : 'off'), micOn, false);
+    setChip($('mScreen'), 'Screen: ' + (screenOn ? 'sharing' : 'not shared'), screenOn, false);
+    setChip($('mStrikes'), 'Violations: ' + strikes + '/' + MAX_STRIKES, false, strikes > 0);
+    setChip($('mFlags'), 'Flags: ' + flagCount, false, flagCount > 0);
+    var scoreTxt = 'Answered: ' + Object.keys(answers).length + '/' + QUESTIONS.length;
+    if (phase === 'done') {
+      var sc = QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
+      scoreTxt = 'Score: ' + sc + '/' + QUESTIONS.length;
+    }
+    setChip($('mScore'), scoreTxt, phase === 'done', false);
   }
   function setChip(el, text, on, bad) {
     if (!el) return;
@@ -323,44 +389,73 @@
     }
   }
 
+  function camErrorText(e) {
+    if (!e) return 'Camera/mic blocked.';
+    if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError' || e.name === 'OverconstrainedError') {
+      return 'No camera or microphone was found on this laptop. Plug in the USB webcam, check Windows Settings → Privacy & security → Camera and Microphone are ON, close other apps using the camera (Meet, Zoom, Teams), then tap Allow camera + mic again.';
+    }
+    if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+      return 'Camera/mic permission was denied. Click the camera icon in the address bar, allow camera and microphone for this site, then tap again.';
+    }
+    if (e.name === 'NotReadableError' || e.name === 'TrackStartError') {
+      return 'The camera is busy in another app. Close Meet, Zoom, Teams and any other tab using the camera, then tap again.';
+    }
+    return 'Camera/mic blocked: ' + e.name + ': ' + e.message;
+  }
+
   function startCamera() {
     $('camStatus').textContent = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      $('camStatus').textContent = 'Camera and mic are not available in this browser. Open this file in Chrome or Edge.';
+      $('camStatus').textContent = 'Camera and mic are not available in this browser. Open this page in Chrome or Edge.';
       return Promise.resolve(false);
     }
-    return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: { echoCancellation: true } }).then(function (stream) {
-      camStream = stream;
-      var video = $('cam');
-      video.srcObject = stream;
-      video.play().catch(function () {});
-      stream.getVideoTracks().forEach(function (t) {
-        t.addEventListener('ended', function () {
-          camOn = false; updateChips();
-          if (phase === 'running') strike('Camera turned off or disconnected');
+    var md = navigator.mediaDevices;
+    return md.getUserMedia({ video: { facingMode: 'user' }, audio: { echoCancellation: true } })
+      .catch(function () { return md.getUserMedia({ video: true, audio: true }); })
+      .catch(function () { return md.getUserMedia({ video: true }); })
+      .catch(function () { return md.getUserMedia({ audio: true }); })
+      .then(function (stream) {
+        camStream = stream;
+        var video = $('cam');
+        video.srcObject = stream;
+        video.play().catch(function () {});
+        stream.getVideoTracks().forEach(function (t) {
+          t.addEventListener('ended', function () {
+            camOn = false; updateChips(); updateStartButton();
+            if (phase === 'running') strike('Camera turned off or disconnected');
+          });
         });
-      });
-      stream.getAudioTracks().forEach(function (t) {
-        t.addEventListener('ended', function () {
-          micOn = false; updateChips();
-          if (phase === 'running') addLog('flag', 'Microphone disconnected during the test');
+        stream.getAudioTracks().forEach(function (t) {
+          t.addEventListener('ended', function () {
+            micOn = false; updateChips(); updateStartButton();
+            if (phase === 'running') addLog('flag', 'Microphone disconnected during the test');
+          });
         });
+        camOn = stream.getVideoTracks().length > 0;
+        micOn = stream.getAudioTracks().length > 0;
+        if (micOn) setupMic(stream);
+        if (camOn) {
+          $('videoHint').classList.add('hidden');
+          $('btnPhoto').disabled = false;
+        }
+        $('btnCam').disabled = true;
+        $('btnCam').textContent = camOn && micOn ? 'Camera + mic on' : camOn ? 'Camera on, mic missing' : 'Mic on, camera missing';
+        if (camOn && micOn) addLog('ok', 'Camera and microphone are on');
+        else if (camOn) addLog('flag', 'Camera is on but no microphone was found. Plug in the USB webcam or enable the laptop mic, then reload this page.');
+        else addLog('flag', 'Microphone is on but no camera was found. Plug in the USB webcam, check Windows camera privacy is ON, then reload this page.');
+        if (md.enumerateDevices) {
+          md.enumerateDevices().then(function (devs) {
+            var names = devs.filter(function (d) { return d.label; }).map(function (d) { return d.kind.replace('input', '') + ': ' + d.label; });
+            if (names.length) addLog('info', 'Devices in use — ' + names.join(' · '));
+          }).catch(function () {});
+        }
+        updateChips();
+        updateStartButton();
+        return camOn;
+      }).catch(function (e) {
+        $('camStatus').textContent = camErrorText(e);
+        return false;
       });
-      micOn = stream.getAudioTracks().length > 0;
-      if (micOn) setupMic(stream);
-      camOn = true;
-      $('videoHint').classList.add('hidden');
-      $('btnCam').disabled = true;
-      $('btnCam').textContent = micOn ? 'Camera + mic on' : 'Camera on';
-      $('btnPhoto').disabled = false;
-      addLog('ok', micOn ? 'Camera and microphone are on' : 'Camera is on (no mic found)');
-      updateChips();
-      updateStartButton();
-      return true;
-    }).catch(function (e) {
-      $('camStatus').textContent = 'Camera/mic blocked: ' + e.name + ': ' + e.message;
-      return false;
-    });
   }
 
   function setupMic(stream) {
@@ -445,6 +540,7 @@
   function updateStartButton() {
     var missing = [];
     if (!camOn) missing.push('camera');
+    if (camOn && !micOn) missing.push('microphone');
     if (!refPhoto) missing.push('photo');
     if (screenSupported() && !screenOn) missing.push('screen share');
     var ready = missing.length === 0;
@@ -1075,6 +1171,34 @@
     updateStartButton();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
+  var role = null;
+  function chooseRole(r) {
+    role = r;
+    document.body.classList.remove('norole');
+    document.body.classList.toggle('interviewer', r === 'interviewer');
+    document.body.classList.toggle('candidate', r === 'candidate');
+    $('roleGrid').classList.add('hidden');
+    $('btnRoleChange').classList.remove('hidden');
+    $('roleHint').textContent = r === 'interviewer'
+      ? 'You are the interviewer. The candidate does the system check and test on this screen; watch the monitor panel.'
+      : 'You are the candidate. Do the system check below, then start the test.';
+    addLog('info', 'Role selected: ' + r);
+    updateChips();
+    $('setupCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('btnRoleCandidate').addEventListener('click', function () { chooseRole('candidate'); });
+  $('btnRoleInterviewer').addEventListener('click', function () { chooseRole('interviewer'); });
+  $('btnRoleChange').addEventListener('click', function () {
+    role = null;
+    document.body.classList.add('norole');
+    document.body.classList.remove('interviewer');
+    document.body.classList.remove('candidate');
+    $('roleGrid').classList.remove('hidden');
+    $('btnRoleChange').classList.add('hidden');
+    $('roleHint').textContent = 'Real proctored tests have two sides. Pick yours to begin.';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
 
   $('btnCam').addEventListener('click', startCamera);
   $('btnScreen').addEventListener('click', startScreen);
