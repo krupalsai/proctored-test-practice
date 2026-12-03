@@ -276,7 +276,7 @@
       </div>
     </div>
     <div class="btnrow">
-      <button type="button" class="btn" id="btnTalk">Enable my mic to talk to the candidate</button>
+      <button type="button" class="btn btn-primary" id="btnTalk">Turn on mic to ask the candidate</button>
       <span class="chip">Your mic <span class="micbar"><span class="micfill" id="mIntMicFill"></span></span></span>
     </div>
     <p class="fine" id="intTalkStatus">Your mic is off. Enable it to speak to the candidate; they hear you on their device.</p>
@@ -1592,7 +1592,7 @@
       intMicStream.getTracks().forEach(function (t) { t.stop(); });
       intMicStream = null;
       $('mIntMicFill').style.width = '0%';
-      $('btnTalk').textContent = 'Enable my mic to talk to the candidate';
+      $('btnTalk').textContent = 'Turn on mic to ask the candidate';
       $('intTalkStatus').textContent = 'Your mic is off.';
       return;
     }
@@ -1607,8 +1607,8 @@
         vcall.on('error', function () { $('intTalkStatus').textContent = 'Voice link hiccup — tap the mic button off and on again.'; });
         vcall.on('close', function () { if (intMicStream) $('intTalkStatus').textContent = 'Voice link ended — tap the mic button off and on again.'; });
       } catch (e) {}
-      $('btnTalk').textContent = 'Mic on — tap to mute';
-      $('intTalkStatus').textContent = 'Candidate can hear you now. Speak normally.';
+      $('btnTalk').textContent = 'Mic on — ask your question (tap to mute)';
+      $('intTalkStatus').textContent = 'Candidate can hear you now. Ask your question.';
       try {
         var actx = new (window.AudioContext || window.webkitAudioContext)();
         var src = actx.createMediaStreamSource(stream);
