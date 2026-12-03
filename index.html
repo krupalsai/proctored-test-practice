@@ -101,6 +101,12 @@
   .rolebtn b { display: block; font-size: 17px; margin-bottom: 4px; }
   .rolebtn span { color: var(--ink2); font-size: 13px; line-height: 1.45; display: block; }
   body.norole #setupCard, body.norole #trainerCard { display: none; }
+  /* Exam-environment layout: role choice first; candidate sees system check + test only;
+     interviewer sees session code + monitor only. Rules/trainer/intro stay out of both. */
+  #introSub, #rulesCard, #trainerCard { display: none; }
+  body.norole .maincol { display: none; }
+  body.interviewer .maincol { display: none; }
+  body.interviewer .layout { grid-template-columns: 1fr; }
   body.interviewer .wrap { max-width: 1180px; }
   body.interviewer .layout { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 16px; align-items: start; }
   #monitorPanel { display: none; }
@@ -115,7 +121,7 @@
 <body class="norole">
 <div class="wrap">
   <h1>Practice proctored test</h1>
-  <p class="sub">Proctor-level checks, live flags. A safe practice copy of the proctored tests companies use (Mercer Mettl, Proctorio, Honorlock and similar): it watches your camera, mic, screen share, tabs and window focus the way real tools do, shows every flag as it happens, and auto-submits after 3 violations. Nothing is recorded or uploaded; everything runs on your device and closing the page clears it.</p>
+  <p class="sub" id="introSub">Proctor-level checks, live flags. A safe practice copy of the proctored tests companies use (Mercer Mettl, Proctorio, Honorlock and similar): it watches your camera, mic, screen share, tabs and window focus the way real tools do, shows every flag as it happens, and auto-submits after 3 violations. Nothing is recorded or uploaded; everything runs on your device and closing the page clears it.</p>
 
   <div class="card" id="roleCard">
     <h2 style="margin-top:0">First: who are you?</h2>
@@ -139,7 +145,7 @@
 
   <div class="layout">
   <div class="maincol">
-  <div class="card">
+  <div class="card" id="rulesCard">
     <h2 style="margin-top:0">How the real rules work here</h2>
     <ol class="rules">
       <li>Sit alone, face visible to the camera the whole time.</li>
@@ -348,7 +354,6 @@
     row.appendChild(t);
     row.appendChild(b);
     log.insertBefore(row, log.firstChild);
-    $('logCard').classList.remove('hidden');
     var mlog = $('mLog');
     if (mlog) mlog.insertBefore(row.cloneNode(true), mlog.firstChild);
     if (snap) {
@@ -1246,6 +1251,7 @@
       $('snapSection').classList.add('hidden');
     }
     $('reportCard').classList.remove('hidden');
+    $('logCard').classList.remove('hidden');
     $('logTitle').textContent = 'Integrity log';
     $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     var packet = {
