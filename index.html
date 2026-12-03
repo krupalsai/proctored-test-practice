@@ -422,9 +422,18 @@
     if (alertTimer) window.clearTimeout(alertTimer);
     alertTimer = window.setTimeout(function () { a.classList.add('hidden'); }, 15000);
   }
+  var replayDoneFor = null;
   function replayEvents() {
     if (!peerConn || !peerConn.open) return;
-    eventLog.forEach(function (ev) { sendPeer({ t: 'log', seq: ev.seq, kind: ev.kind, text: ev.text, time: ev.time, snap: ev.snap }); });
+    if (replayDoneFor === peerConn) { sendChips(); return; }
+    replayDoneFor = peerConn;
+    var lastRoutineSeq = 0;
+    eventLog.forEach(function (ev) { if (ev.text === 'Routine camera snapshot') lastRoutineSeq = ev.seq; });
+    eventLog.forEach(function (ev) {
+      var snap = ev.snap;
+      if (ev.text === 'Routine camera snapshot' && ev.seq !== lastRoutineSeq) snap = null;
+      sendPeer({ t: 'log', seq: ev.seq, kind: ev.kind, text: ev.text, time: ev.time, snap: snap });
+    });
     sendChips();
   }
 
@@ -1528,12 +1537,19 @@
     if (phase === 'done') score = QUESTIONS.reduce(function (acc, q, i) { return acc + (answers[i] === q.answer ? 1 : 0); }, 0);
     sendPeer({ t: 'chips', phase: phase, camOn: camOn, micOn: micOn, screenOn: screenOn, strikes: strikes, flagCount: flagCount, answered: Object.keys(answers).length, score: score, face: faceState, micLevel: micLevel });
   }
+  var lastCallAt = {};
   function callInterviewer(kind) {
     if (!peer || !peerConn || !peerConn.open) return;
     var existing = kind === 'screen' ? screenCall : camCall;
     if (existing && existing.open) return;
     var stream = kind === 'screen' ? screenStream : camStream;
     if (!stream) return;
+    var vt = stream.getVideoTracks()[0];
+    if (!vt || vt.readyState !== 'live') return;
+    var nowMs = Date.now();
+    if (lastCallAt[kind] && nowMs - lastCallAt[kind] < 10000) return;
+    lastCallAt[kind] = nowMs;
+    if (existing) { try { existing.close(); } catch (e) {} if (kind === 'screen') screenCall = null; else camCall = null; }
     try {
       var call = peer.call(peerConn.peer, stream, { metadata: { kind: kind } });
       if (kind === 'screen') screenCall = call; else camCall = call;
@@ -1581,6 +1597,8 @@
       setChip($('mFlags'), 'Flags: ' + msg.flagCount, false, msg.flagCount > 0);
       setChip($('mScore'), msg.score === null || msg.score === undefined ? 'Answered: ' + msg.answered + '/' + QUESTIONS.length : 'Score: ' + msg.score + '/' + QUESTIONS.length, msg.score !== null && msg.score !== undefined, false);
       if (msg.face) setChip($('mFace'), 'Face: ' + msg.face, msg.face === 'visible', msg.face !== 'visible' && msg.face !== '—');
+      if (msg.screenOn && !screenRemote) $('mScreenText').textContent = 'Candidate is sharing their screen — video is on its way. Keep this page in front.';
+      if (msg.screenOn && screenRemote) $('mScreenText').textContent = 'Candidate screen is live.';
       if (typeof msg.micLevel === 'number') $('mMicFill').style.width = msg.micLevel + '%';
     } else if (msg.t === 'log') {
       if (msg.seq) { if (msg.seq <= lastLogSeq) return; lastLogSeq = msg.seq; }
@@ -1855,6 +1873,12 @@
     a.click();
     a.remove();
   }
+  var vidRetryInt = window.setInterval(function () {
+    ['mCamVideo', 'mScreenVideo'].forEach(function (id) {
+      var v = $(id);
+      if (v && v.srcObject && v.paused) v.play().catch(function () {});
+    });
+  }, 3000);
   $('btnSaveReport').addEventListener('click', function () { saveReportFile(lastReport); });
   $('btnSaveReportC').addEventListener('click', function () { saveReportFile(lastReport); });
   function buildPartialReport() {
