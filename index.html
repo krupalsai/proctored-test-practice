@@ -1316,6 +1316,12 @@
   // Live two-device link (WebRTC via PeerJS): candidate streams camera + screen
   // and sends every log event to the interviewer's monitor in real time.
   var peer = null, peerConn = null, remoteMode = false, sessionCodeVal = null;
+  var camCall = null, screenCall = null, callRetryInt = null, gotCam = false, readyInt = null;
+  var ICE_CONFIG = { iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+  ] };
   function peerAvailable() { return typeof window.Peer === 'function'; }
   function makeCode() {
     var c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', s = '';
@@ -1330,10 +1336,29 @@
     sendPeer({ t: 'chips', phase: phase, camOn: camOn, micOn: micOn, screenOn: screenOn, strikes: strikes, flagCount: flagCount, answered: Object.keys(answers).length, score: score });
   }
   function callInterviewer(kind) {
-    if (!peer || !peerConn) return;
+    if (!peer || !peerConn || !peerConn.open) return;
+    var existing = kind === 'screen' ? screenCall : camCall;
+    if (existing && existing.open) return;
     var stream = kind === 'screen' ? screenStream : camStream;
     if (!stream) return;
-    try { peer.call(peerConn.peer, stream, { metadata: { kind: kind } }); } catch (e) {}
+    try {
+      var call = peer.call(peerConn.peer, stream, { metadata: { kind: kind } });
+      if (kind === 'screen') screenCall = call; else camCall = call;
+      call.on('close', function () { if (kind === 'screen') screenCall = null; else camCall = null; });
+      call.on('error', function () {
+        if (kind === 'screen') screenCall = null; else camCall = null;
+        $('candPeerStatus').textContent = 'Video link hiccup — retrying automatically. Keep this page open.';
+      });
+    } catch (e) {}
+  }
+  function startCallRetry() {
+    if (callRetryInt) return;
+    callRetryInt = window.setInterval(function () {
+      if (peerConn && peerConn.open) {
+        callInterviewer('camera');
+        if (screenStream) callInterviewer('screen');
+      }
+    }, 4000);
   }
   function onPeerData(msg) {
     if (!msg) return;
@@ -1380,7 +1405,7 @@
     sessionCodeVal = makeCode();
     $('sessionCode').textContent = sessionCodeVal;
     $('candPeerStatus').textContent = 'Creating session…';
-    peer = new Peer(peerIdFor(sessionCodeVal));
+    peer = new Peer(peerIdFor(sessionCodeVal), { config: ICE_CONFIG });
     peer.on('open', function () {
       $('candPeerStatus').textContent = 'Session ready. Give this code to the interviewer: ' + sessionCodeVal;
     });
@@ -1391,6 +1416,14 @@
         sendChips();
         callInterviewer('camera');
         if (screenStream) callInterviewer('screen');
+        startCallRetry();
+      });
+      conn.on('data', function (msg) {
+        if (msg && msg.t === 'ready') {
+          callInterviewer('camera');
+          if (screenStream) callInterviewer('screen');
+          sendChips();
+        }
       });
       conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; });
     });
@@ -1409,12 +1442,19 @@
       return;
     }
     remoteMode = true;
+    gotCam = false;
     $('intPeerStatus').textContent = 'Connecting to the candidate…';
-    peer = new Peer();
+    peer = new Peer({ config: ICE_CONFIG });
     peer.on('open', function () {
       peerConn = peer.connect(peerIdFor(code), { reliable: true });
       peerConn.on('open', function () {
-        $('intPeerStatus').textContent = 'Connected. You are watching the candidate live — their camera, screen and every flag.';
+        $('intPeerStatus').textContent = 'Connected. Waiting for the candidate camera…';
+        sendPeer({ t: 'ready' });
+        if (readyInt) window.clearInterval(readyInt);
+        readyInt = window.setInterval(function () {
+          if (!gotCam) sendPeer({ t: 'ready' });
+          else { window.clearInterval(readyInt); readyInt = null; }
+        }, 5000);
       });
       peerConn.on('data', onPeerData);
       peerConn.on('close', function () { $('intPeerStatus').textContent = 'Candidate disconnected.'; });
@@ -1424,11 +1464,17 @@
       call.on('stream', function (remote) {
         var kind = (call.metadata && call.metadata.kind) || 'camera';
         if (kind === 'screen') {
-          $('mScreenVideo').srcObject = remote;
+          var sv = $('mScreenVideo');
+          sv.srcObject = remote;
+          sv.play().catch(function () {});
           $('mScreenText').textContent = 'Candidate screen is live.';
         } else {
-          $('mCamVideo').srcObject = remote;
+          gotCam = true;
+          var cv = $('mCamVideo');
+          cv.srcObject = remote;
+          cv.play().catch(function () {});
           $('mCamText').textContent = 'Candidate camera is live. This is the candidate, not you.';
+          $('intPeerStatus').textContent = 'Connected. You are watching the candidate live — their camera, screen and every flag.';
         }
       });
     });
