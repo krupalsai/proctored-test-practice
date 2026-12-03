@@ -220,7 +220,9 @@
       <span class="t" id="timer">10:00</span>
       <span class="chip" id="chipStrikes">Violations: 0/3</span>
       <span class="chip" id="chipFlags">Flags: 0</span>
+      <button type="button" class="btn hidden" id="btnHearInt2">Tap to hear the interviewer</button>
     </div>
+    <p class="fine" id="candVoiceStatus2"></p>
     <div class="fsdemand hidden" id="fsDemand">
       <div><b>Fullscreen exited.</b> Real tools keep the test in fullscreen the whole time.</div>
       <button type="button" class="btn btn-primary" id="btnFsBack">Return to fullscreen</button>
@@ -1543,29 +1545,47 @@
       conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; });
     });
     peer.on('call', function (call) {
-      call.answer();
+      call.answer(camStream || undefined);
       call.on('stream', function (remote) {
         var a = $('intAudio');
         a.srcObject = remote;
-        a.play().then(function () {
-          $('candVoiceStatus').textContent = 'Interviewer voice is live — you can hear them.';
-          $('btnHearInt').classList.add('hidden');
-        }).catch(function () {
-          $('candVoiceStatus').textContent = 'The interviewer is speaking.';
-          $('btnHearInt').classList.remove('hidden');
-        });
+        function tryPlay() {
+          a.play().then(function () {
+            $('candVoiceStatus').textContent = 'Interviewer voice is live — you can hear them.';
+            $('candVoiceStatus2').textContent = 'Interviewer voice is live — you can hear them.';
+            $('btnHearInt').classList.add('hidden');
+            $('btnHearInt2').classList.add('hidden');
+          }).catch(function () {
+            $('candVoiceStatus').textContent = 'The interviewer is speaking.';
+            $('candVoiceStatus2').textContent = 'The interviewer is speaking.';
+            $('btnHearInt').classList.remove('hidden');
+            $('btnHearInt2').classList.remove('hidden');
+          });
+        }
+        tryPlay();
+        var retry = window.setInterval(function () {
+          if (!a.paused) { window.clearInterval(retry); return; }
+          tryPlay();
+        }, 3000);
       });
-      call.on('close', function () { $('candVoiceStatus').textContent = 'Interviewer voice ended.'; });
+      call.on('close', function () {
+        $('candVoiceStatus').textContent = 'Interviewer voice ended.';
+        $('candVoiceStatus2').textContent = 'Interviewer voice ended.';
+      });
     });
     peer.on('error', function (e) {
       $('candPeerStatus').textContent = 'Live-link error (' + e.type + '). Reload the page and create a new code.';
     });
   });
-  $('btnHearInt').addEventListener('click', function () {
+  function hearInterviewer() {
     $('intAudio').play().catch(function () {});
     $('btnHearInt').classList.add('hidden');
+    $('btnHearInt2').classList.add('hidden');
     $('candVoiceStatus').textContent = 'Interviewer voice is live — you can hear them.';
-  });
+    $('candVoiceStatus2').textContent = 'Interviewer voice is live — you can hear them.';
+  }
+  $('btnHearInt').addEventListener('click', hearInterviewer);
+  $('btnHearInt2').addEventListener('click', hearInterviewer);
   var intMicStream = null;
   $('btnTalk').addEventListener('click', function () {
     if (intMicStream) {
@@ -1582,7 +1602,11 @@
     }
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } }).then(function (stream) {
       intMicStream = stream;
-      try { peer.call(peerConn.peer, stream, { metadata: { kind: 'voice' } }); } catch (e) {}
+      try {
+        var vcall = peer.call(peerConn.peer, stream, { metadata: { kind: 'voice' } });
+        vcall.on('error', function () { $('intTalkStatus').textContent = 'Voice link hiccup — tap the mic button off and on again.'; });
+        vcall.on('close', function () { if (intMicStream) $('intTalkStatus').textContent = 'Voice link ended — tap the mic button off and on again.'; });
+      } catch (e) {}
       $('btnTalk').textContent = 'Mic on — tap to mute';
       $('intTalkStatus').textContent = 'Candidate can hear you now. Speak normally.';
       try {
@@ -1644,6 +1668,7 @@
       call.answer();
       call.on('stream', function (remote) {
         var kind = (call.metadata && call.metadata.kind) || 'camera';
+        if (kind === 'voice') return;
         if (kind === 'screen') {
           var sv = $('mScreenVideo');
           sv.srcObject = remote;
