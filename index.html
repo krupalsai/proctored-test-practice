@@ -268,6 +268,7 @@
     </div>
     <h3>Candidate camera (live)</h3>
     <video id="mCamVideo" class="mvideo" autoplay playsinline muted></video>
+    <div class="btnrow"><button type="button" class="btn hidden" id="btnUnmute">Tap to hear the candidate</button></div>
     <p class="fine" id="mCamText">Waiting for the candidate camera. On the same device it appears when the candidate allows the camera; from another device it appears after connecting with the session code.</p>
     <h3>Candidate screen (live)</h3>
     <video id="mScreenVideo" class="mvideo" autoplay playsinline muted></video>
@@ -1529,6 +1530,13 @@
       $('candPeerStatus').textContent = 'Live-link error (' + e.type + '). Reload the page and create a new code.';
     });
   });
+  $('btnUnmute').addEventListener('click', function () {
+    var cv = $('mCamVideo');
+    cv.muted = false;
+    cv.play().catch(function () {});
+    $('btnUnmute').classList.add('hidden');
+    $('mCamText').textContent = 'Candidate camera and voice are live.';
+  });
   $('btnJoin').addEventListener('click', function () {
     var code = ($('joinCode').value || '').trim().toUpperCase();
     if (code.length < 4) {
@@ -1570,7 +1578,12 @@
           gotCam = true;
           var cv = $('mCamVideo');
           cv.srcObject = remote;
-          cv.play().catch(function () {});
+          cv.muted = false;
+          cv.play().catch(function () {
+            cv.muted = true;
+            cv.play().catch(function () {});
+            $('btnUnmute').classList.remove('hidden');
+          });
           $('mCamText').textContent = 'Candidate camera is live. This is the candidate, not you.';
           $('intPeerStatus').textContent = 'Connected. You are watching the candidate live — their camera, screen and every flag.';
         }
