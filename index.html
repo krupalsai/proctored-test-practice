@@ -114,6 +114,8 @@
   #monitorPanel h3 { margin: 16px 0 8px; font-size: 15px; }
   .mlog { max-height: 340px; overflow: auto; }
   .mvideo { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16/9; object-fit: cover; display: block; }
+  .monTop { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 700px) { .monTop { grid-template-columns: 1fr; } }
   #mSnap { width: 100%; border-radius: 8px; border: 1px solid var(--hair); display: none; }
   @media (max-width: 900px) { body.interviewer .layout { grid-template-columns: 1fr; } body.interviewer #monitorPanel { position: static; } .rolegrid { grid-template-columns: 1fr; } }
 </style>
@@ -135,6 +137,9 @@
       <p class="sub">For a live interviewer on another device: create a session code and give it to the interviewer. They enter it on their device and see your camera, screen, flags and snapshots live. Video goes directly between the two devices (WebRTC); nothing is recorded or stored.</p>
       <div class="btnrow"><button type="button" class="btn" id="btnCreateCode">Create session code</button><b id="sessionCode" style="font-size:20px;letter-spacing:.15em"></b></div>
       <div class="err" id="candPeerStatus"></div>
+      <audio id="intAudio" autoplay></audio>
+      <div class="btnrow"><button type="button" class="btn hidden" id="btnHearInt">Tap to hear the interviewer</button></div>
+      <p class="fine" id="candVoiceStatus"></p>
     </div>
     <div id="intSession" class="hidden">
       <p class="sub">Enter the candidate's session code to watch their camera and screen live from this device. No code? You can still monitor a candidate taking the test on this same screen.</p>
@@ -255,6 +260,24 @@
   <aside class="card" id="monitorPanel">
     <h2 style="margin-top:0">Interviewer monitor</h2>
     <p class="sub">Live view of the candidate on this device. Every violation, flag and snapshot appears here the moment it happens — this is what a reviewer checks.</p>
+    <div class="monTop">
+      <div>
+        <h3>Candidate face (live)</h3>
+        <video id="mCamVideo" class="mvideo" autoplay playsinline muted></video>
+        <div class="btnrow"><button type="button" class="btn hidden" id="btnUnmute">Tap to hear the candidate</button></div>
+        <p class="fine" id="mCamText">Waiting for the candidate camera. On the same device it appears when the candidate allows the camera; from another device it appears after connecting with the session code.</p>
+      </div>
+      <div>
+        <h3>Candidate screen (live)</h3>
+        <video id="mScreenVideo" class="mvideo" autoplay playsinline muted></video>
+        <p class="fine" id="mScreenText">No screen shared yet.</p>
+      </div>
+    </div>
+    <div class="btnrow">
+      <button type="button" class="btn" id="btnTalk">Enable my mic to talk to the candidate</button>
+      <span class="chip">Your mic <span class="micbar"><span class="micfill" id="mIntMicFill"></span></span></span>
+    </div>
+    <p class="fine" id="intTalkStatus">Your mic is off. Enable it to speak to the candidate; they hear you on their device.</p>
     <div class="chips">
       <span class="chip" id="mPhase">Phase: setup</span>
       <span class="chip" id="mCam">Camera: off</span>
@@ -264,15 +287,8 @@
       <span class="chip" id="mFlags">Flags: 0</span>
       <span class="chip" id="mScore">Answered: 0/6</span>
       <span class="chip" id="mFace">Face: —</span>
-      <span class="chip">Mic level <span class="micbar"><span class="micfill" id="mMicFill"></span></span></span>
+      <span class="chip">Candidate mic <span class="micbar"><span class="micfill" id="mMicFill"></span></span></span>
     </div>
-    <h3>Candidate camera (live)</h3>
-    <video id="mCamVideo" class="mvideo" autoplay playsinline muted></video>
-    <div class="btnrow"><button type="button" class="btn hidden" id="btnUnmute">Tap to hear the candidate</button></div>
-    <p class="fine" id="mCamText">Waiting for the candidate camera. On the same device it appears when the candidate allows the camera; from another device it appears after connecting with the session code.</p>
-    <h3>Candidate screen (live)</h3>
-    <video id="mScreenVideo" class="mvideo" autoplay playsinline muted></video>
-    <p class="fine" id="mScreenText">No screen shared yet.</p>
     <h3>Latest camera snapshot</h3>
     <img id="mSnap" alt="Latest camera snapshot of the candidate">
     <p class="fine" id="mSnapText">No snapshot yet. Snapshots are taken at every flag and every 60 seconds during the test.</p>
@@ -1526,8 +1542,67 @@
       });
       conn.on('close', function () { $('candPeerStatus').textContent = 'Interviewer disconnected.'; });
     });
+    peer.on('call', function (call) {
+      call.answer();
+      call.on('stream', function (remote) {
+        var a = $('intAudio');
+        a.srcObject = remote;
+        a.play().then(function () {
+          $('candVoiceStatus').textContent = 'Interviewer voice is live — you can hear them.';
+          $('btnHearInt').classList.add('hidden');
+        }).catch(function () {
+          $('candVoiceStatus').textContent = 'The interviewer is speaking.';
+          $('btnHearInt').classList.remove('hidden');
+        });
+      });
+      call.on('close', function () { $('candVoiceStatus').textContent = 'Interviewer voice ended.'; });
+    });
     peer.on('error', function (e) {
       $('candPeerStatus').textContent = 'Live-link error (' + e.type + '). Reload the page and create a new code.';
+    });
+  });
+  $('btnHearInt').addEventListener('click', function () {
+    $('intAudio').play().catch(function () {});
+    $('btnHearInt').classList.add('hidden');
+    $('candVoiceStatus').textContent = 'Interviewer voice is live — you can hear them.';
+  });
+  var intMicStream = null;
+  $('btnTalk').addEventListener('click', function () {
+    if (intMicStream) {
+      intMicStream.getTracks().forEach(function (t) { t.stop(); });
+      intMicStream = null;
+      $('mIntMicFill').style.width = '0%';
+      $('btnTalk').textContent = 'Enable my mic to talk to the candidate';
+      $('intTalkStatus').textContent = 'Your mic is off.';
+      return;
+    }
+    if (!peer || !peerConn || !peerConn.open) {
+      $('intTalkStatus').textContent = 'Connect to the candidate first, then enable your mic.';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } }).then(function (stream) {
+      intMicStream = stream;
+      try { peer.call(peerConn.peer, stream, { metadata: { kind: 'voice' } }); } catch (e) {}
+      $('btnTalk').textContent = 'Mic on — tap to mute';
+      $('intTalkStatus').textContent = 'Candidate can hear you now. Speak normally.';
+      try {
+        var actx = new (window.AudioContext || window.webkitAudioContext)();
+        var src = actx.createMediaStreamSource(stream);
+        var an = actx.createAnalyser();
+        an.fftSize = 2048;
+        src.connect(an);
+        var buf = new Uint8Array(an.fftSize);
+        (function tick() {
+          if (!intMicStream) { actx.close().catch(function () {}); return; }
+          an.getByteTimeDomainData(buf);
+          var sum = 0;
+          for (var i = 0; i < buf.length; i++) { var v = (buf[i] - 128) / 128; sum += v * v; }
+          $('mIntMicFill').style.width = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 600)) + '%';
+          requestAnimationFrame(tick);
+        })();
+      } catch (e) {}
+    }).catch(function () {
+      $('intTalkStatus').textContent = 'Mic blocked. Allow microphone access for this site, then tap again.';
     });
   });
   $('btnUnmute').addEventListener('click', function () {
