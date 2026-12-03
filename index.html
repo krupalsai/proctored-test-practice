@@ -267,6 +267,17 @@
     <p class="fine" id="mSnapText">No snapshot yet. Snapshots are taken at every flag and every 60 seconds during the test.</p>
     <h3>Live events</h3>
     <div class="log mlog" id="mLog"></div>
+    <div id="mReport" class="hidden">
+      <h3>End-of-test report</h3>
+      <p id="mVerdict"></p>
+      <div class="sumgrid" id="mSumGrid"></div>
+      <h3>Camera snapshots (movement evidence)</h3>
+      <div class="snapstrip" id="mSnapStrip"></div>
+      <h3>Flag summary</h3>
+      <div id="mFlagSummary"></div>
+      <h3>Full integrity log</h3>
+      <div class="log mlog" id="mFullLog"></div>
+    </div>
     <p class="fine">Two ways to watch: on this same device while the candidate takes the test here, or live from another device with the candidate's session code. The end-of-test report is the reviewer record.</p>
   </aside>
   </div>
@@ -299,6 +310,7 @@
   var refPhoto = null;
   var timerInt = null, analysisInt = null, devtoolsInt = null, snapInt = null;
   var routineSnaps = [];
+  var eventLog = [];
   var hadFullscreen = false;
   var lastActivity = 0, lastIdleFlag = 0;
   var faceDetector = null;
@@ -314,6 +326,7 @@
   function addLog(kind, text) {
     if (kind === 'flag' || kind === 'severe') flagCount++;
     var snap = (kind === 'flag' || kind === 'severe') ? grabFrame() : null;
+    eventLog.push({ time: stamp(), kind: kind, text: text, snap: snap });
     var log = $('log');
     var row = document.createElement('div');
     row.className = 'lrow ' + (kind === 'severe' ? 'severe' : kind === 'flag' ? 'flag' : kind === 'ok' ? 'ok' : '');
@@ -700,6 +713,11 @@
       if (s) {
         routineSnaps.push({ t: stamp(), src: s });
         if (routineSnaps.length > 12) routineSnaps.shift();
+        var ms = $('mSnap');
+        ms.src = s;
+        ms.style.display = 'block';
+        $('mSnapText').textContent = 'Routine snapshot at ' + stamp() + ' (every 60 seconds during the test).';
+        sendPeer({ t: 'log', kind: 'info', text: 'Routine camera snapshot', time: stamp(), snap: s });
       }
     }, 60000);
   }
@@ -1170,6 +1188,89 @@
     $('reportCard').classList.remove('hidden');
     $('logTitle').textContent = 'Integrity log';
     $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var packet = {
+      t: 'report', verdict: verdict, score: score, total: QUESTIONS.length,
+      strikes: strikes, maxStrikes: MAX_STRIKES, flagCount: flagCount, integrity: integrity,
+      started: testStartAt ? testStartAt.toLocaleTimeString('en-IN', { hour12: false }) : '-',
+      ended: endAt.toLocaleTimeString('en-IN', { hour12: false }),
+      timeUsed: usedStr, refPhoto: refPhoto, routineSnaps: routineSnaps,
+      counts: counts, events: eventLog
+    };
+    sendPeer(packet);
+    renderInterviewerReport(packet);
+  }
+
+  function renderInterviewerReport(r) {
+    if (!r) return;
+    $('mVerdict').textContent = r.verdict;
+    var sg = $('mSumGrid');
+    sg.innerHTML = '';
+    function cell(label, value) {
+      var c = document.createElement('div');
+      c.className = 'sumcell';
+      var s = document.createElement('span'); s.textContent = label;
+      c.appendChild(s);
+      if (value && value.nodeType) c.appendChild(value);
+      else { var b = document.createElement('b'); b.textContent = value; c.appendChild(b); }
+      sg.appendChild(c);
+    }
+    if (r.refPhoto) {
+      var rp = document.createElement('img');
+      rp.src = r.refPhoto; rp.alt = 'Candidate check-in photo';
+      cell('Candidate photo', rp);
+    }
+    cell('Score', r.score + ' of ' + r.total);
+    cell('Started', r.started);
+    cell('Ended', r.ended);
+    cell('Time used', r.timeUsed);
+    cell('Violations', r.strikes + ' of ' + r.maxStrikes);
+    cell('Flags', String(r.flagCount));
+    cell('Integrity', r.integrity);
+    var strip = $('mSnapStrip');
+    strip.innerHTML = '';
+    (r.routineSnaps || []).forEach(function (s) {
+      var c = document.createElement('div');
+      c.className = 'snapcell';
+      var img = document.createElement('img');
+      img.src = s.src; img.alt = 'Candidate camera snapshot at ' + s.t;
+      var t = document.createElement('div');
+      t.className = 'snapt'; t.textContent = s.t;
+      c.appendChild(img); c.appendChild(t);
+      strip.appendChild(c);
+    });
+    if (!r.routineSnaps || r.routineSnaps.length === 0) strip.textContent = 'No routine snapshots (test ended before the first 60-second snapshot). Flag snapshots are in the log below.';
+    var fs = $('mFlagSummary');
+    fs.innerHTML = '';
+    var names = Object.keys(r.counts || {});
+    if (names.length === 0) fs.textContent = 'No flags. Clean attempt.';
+    names.forEach(function (name) {
+      var row = document.createElement('div');
+      row.className = 'srow';
+      var n = document.createElement('span'); n.textContent = name;
+      var c = document.createElement('span'); c.className = 'scount'; c.textContent = r.counts[name] + 'x';
+      row.appendChild(n); row.appendChild(c);
+      fs.appendChild(row);
+    });
+    var fl = $('mFullLog');
+    fl.innerHTML = '';
+    (r.events || []).forEach(function (ev) {
+      var row = document.createElement('div');
+      row.className = 'lrow ' + (ev.kind === 'severe' ? 'severe' : ev.kind === 'flag' ? 'flag' : ev.kind === 'ok' ? 'ok' : '');
+      var t = document.createElement('span');
+      t.className = 'ltime'; t.textContent = ev.time;
+      var b = document.createElement('span');
+      b.className = 'lbody';
+      b.textContent = (ev.kind === 'severe' ? 'VIOLATION: ' : ev.kind === 'flag' ? 'FLAG: ' : '') + ev.text;
+      if (ev.snap) {
+        var img = document.createElement('img');
+        img.className = 'snap'; img.src = ev.snap; img.alt = 'Candidate camera snapshot at this event';
+        b.appendChild(img);
+      }
+      row.appendChild(t); row.appendChild(b);
+      fl.appendChild(row);
+    });
+    $('mReport').classList.remove('hidden');
+    $('mReport').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function resetAll() {
@@ -1182,6 +1283,9 @@
     refPhoto = null;
     prevFrame = null;
     routineSnaps = [];
+    eventLog = [];
+    $('mReport').classList.add('hidden');
+    $('mLog').innerHTML = '';
     hadFullscreen = false;
     window.clearInterval(snapInt);
     $('fsDemand').classList.add('hidden');
@@ -1233,6 +1337,7 @@
   }
   function onPeerData(msg) {
     if (!msg) return;
+    if (msg.t === 'report') { renderInterviewerReport(msg); return; }
     if (msg.t === 'chips') {
       setChip($('mPhase'), 'Phase: ' + msg.phase, msg.phase === 'running', false);
       setChip($('mCam'), 'Camera: ' + (msg.camOn ? 'on' : 'off'), msg.camOn, false);

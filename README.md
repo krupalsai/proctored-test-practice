@@ -15,6 +15,8 @@ https://krupalsai.github.io/proctored-test-practice/
 5. Capture the check-in photo.
 6. Start the test and sit the full 10 minutes without switching tabs. Aim for **0 violations**.
 
+The interviewer sees the candidate's check-in photo, live camera and screen, every action as a live event, a camera snapshot every 60 seconds, and at the end a full report: score, violations, flags, integrity verdict, snapshot strip (movement evidence) and the complete integrity log.
+
 If the camera shows "device not found": plug in the USB webcam, turn ON Windows Settings → Privacy & security → Camera and Microphone, close other apps using the camera (Meet, Zoom, Teams), then tap Allow camera + mic again.
 
 The 6 questions are simple aptitude averages. The score is not the point — the point is proving your camera, mic, screen share and fullscreen setup works before the real test, and learning which keys and actions real proctoring tools flag.
