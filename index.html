@@ -1379,8 +1379,11 @@
   var camCall = null, screenCall = null, callRetryInt = null, gotCam = false, readyInt = null;
   var ICE_CONFIG = { iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'turn:0.peerjs.com:3478', username: 'peerjs', credential: 'peerjsp' },
     { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:3478', username: 'openrelayproject', credential: 'openrelayproject' }
   ] };
   function peerAvailable() { return typeof window.Peer === 'function'; }
   function makeCode() {
