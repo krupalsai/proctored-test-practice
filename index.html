@@ -227,16 +227,20 @@
     <div class="chips">
       <span class="chip" id="aiProgress">Question 1 of 8</span>
       <span class="chip" id="aiTimer">02:00</span>
+      <span class="chip" id="aiFace">Face: —</span>
+      <span class="chip">Your voice <span class="micbar"><span class="micfill" id="aiMicFill"></span></span></span>
       <span class="chip" id="aiRecStatus">Recording: starts with the interview</span>
     </div>
+    <video id="aiCam" class="mvideo" autoplay playsinline muted style="max-width:320px"></video>
+    <p class="fine" id="aiListenStatus">The AI will ask the question out loud, then listen. Just speak — no typing.</p>
     <h2 id="aiQuestion">AI interviewer</h2>
     <div class="btnrow">
       <button type="button" class="btn" id="btnAiSpeak">Hear the question again</button>
-      <button type="button" class="btn" id="btnAiDictate">Answer by speaking</button>
+      <button type="button" class="btn" id="btnAiDictate">Pause listening</button>
     </div>
-    <textarea id="aiAnswer" rows="6" placeholder="Type your answer here, or tap Answer by speaking and talk. Answer like you would in the real interview."></textarea>
+    <textarea id="aiAnswer" rows="6" placeholder="Your spoken answer appears here as you talk."></textarea>
     <div class="btnrow">
-      <button type="button" class="btn btn-primary" id="btnAiSubmit">Submit answer</button>
+      <button type="button" class="btn btn-primary" id="btnAiSubmit">Done answering</button>
       <button type="button" class="btn btn-primary hidden" id="btnAiNext">Next question</button>
     </div>
     <div id="aiFeedback"></div>
@@ -682,6 +686,7 @@
         var rms = Math.sqrt(sum / buf.length);
         micLevel = Math.min(100, Math.round(rms * 600));
         $('micFill').style.width = micLevel + '%';
+        if (role === 'ai') { $('aiMicFill').style.width = micLevel + '%'; setChip($('aiFace'), 'Face: ' + faceState, faceState === 'visible', faceState !== 'visible' && faceState !== '—'); }
         var nowMs = Date.now();
         if (rms > 0.05) {
           if (loudSince === 0) loudSince = nowMs;
@@ -2112,16 +2117,43 @@
       model: 'I already run a live production system with real users and real payments, end to end — building, deploying, debugging and verifying. I learn fast with AI tools, and I check my own work before calling it done.' }
   ];
   var aiIdx = 0, aiResults = [], aiTimerInt = null, aiSeconds = 120, aiRecog = null, aiListening = false;
-  function aiSpeak(text) {
+  function aiSpeak(text, onDone) {
     try {
-      if (!window.speechSynthesis) return;
+      if (!window.speechSynthesis) { if (onDone) onDone(); return; }
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.rate = 0.95;
       var vs = speechSynthesis.getVoices().filter(function (v) { return /en[-_]IN/i.test(v.lang); });
       if (vs.length) u.voice = vs[0];
+      if (onDone) { u.onend = onDone; u.onerror = onDone; }
       speechSynthesis.speak(u);
-    } catch (e) {}
+    } catch (e) { if (onDone) onDone(); }
+  }
+  function aiStartDictate() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      $('aiAnswer').readOnly = false;
+      $('aiListenStatus').textContent = 'Voice typing is not supported in this browser, so typing is enabled as a fallback. Chrome supports speaking.';
+      return;
+    }
+    if (aiListening) return;
+    aiRecog = new SR();
+    aiRecog.lang = 'en-IN';
+    aiRecog.continuous = true;
+    aiRecog.interimResults = true;
+    aiRecog.onresult = function (e) {
+      var finalText = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
+      }
+      if (finalText) $('aiAnswer').value += finalText;
+    };
+    aiRecog.onend = function () { if (aiListening) { try { aiRecog.start(); } catch (e) {} } };
+    aiRecog.onerror = function () {};
+    aiListening = true;
+    $('btnAiDictate').textContent = 'Pause listening';
+    $('aiListenStatus').textContent = 'Listening… speak your answer. Your words appear below.';
+    try { aiRecog.start(); } catch (e) {}
   }
   function startAI() {
     phase = 'running';
@@ -2139,6 +2171,9 @@
     startAnalysis();
     startRecording();
     $('aiRecStatus').textContent = 'Recording: on (saves automatically at the end)';
+    var ac = $('aiCam');
+    if (camStream) { ac.srcObject = camStream; ac.play().catch(function () {}); }
+    if (window.SpeechRecognition || window.webkitSpeechRecognition) $('aiAnswer').readOnly = true;
     aiAsk();
     $('aiCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -2159,7 +2194,8 @@
       aiTimerTick();
       if (aiSeconds <= 0) { window.clearInterval(aiTimerInt); aiCheck(true); }
     }, 1000);
-    aiSpeak('Question ' + (aiIdx + 1) + '. ' + item.q);
+    $('aiListenStatus').textContent = 'The AI is asking the question…';
+    aiSpeak('Question ' + (aiIdx + 1) + '. ' + item.q, function () { aiStartDictate(); });
     addLog('act', 'AI asked question ' + (aiIdx + 1));
   }
   function aiTimerTick() {
@@ -2205,7 +2241,8 @@
   }
   function aiStopDictate() {
     aiListening = false;
-    $('btnAiDictate').textContent = 'Answer by speaking';
+    $('btnAiDictate').textContent = 'Start listening';
+    $('aiListenStatus').textContent = 'Listening paused. Tap Start listening to continue speaking.';
     if (aiRecog) { try { aiRecog.stop(); } catch (e) {} }
   }
   function endAI(reason) {
@@ -2279,32 +2316,14 @@
     $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   $('btnRoleAI').addEventListener('click', function () { chooseRole('ai'); });
-  $('btnAiSpeak').addEventListener('click', function () { aiSpeak(AI_QS[aiIdx].q); });
+  $('btnAiSpeak').addEventListener('click', function () { aiStopDictate(); aiSpeak(AI_QS[aiIdx].q, function () { aiStartDictate(); }); });
   $('btnAiSubmit').addEventListener('click', function () { aiCheck(false); });
   $('btnAiNext').addEventListener('click', function () {
     aiIdx += 1;
     if (aiIdx >= AI_QS.length) { submit('You submitted'); } else { aiAsk(); }
   });
   $('btnAiDictate').addEventListener('click', function () {
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { $('aiFeedback').innerHTML = '<p>Voice typing is not supported in this browser. Type your answer instead.</p>'; return; }
-    if (aiListening) { aiStopDictate(); return; }
-    aiRecog = new SR();
-    aiRecog.lang = 'en-IN';
-    aiRecog.continuous = true;
-    aiRecog.interimResults = true;
-    aiRecog.onresult = function (e) {
-      var finalText = '';
-      for (var i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
-      }
-      if (finalText) $('aiAnswer').value += finalText;
-    };
-    aiRecog.onend = function () { if (aiListening) { try { aiRecog.start(); } catch (e) {} } };
-    aiRecog.onerror = function () {};
-    aiListening = true;
-    $('btnAiDictate').textContent = 'Stop speaking';
-    try { aiRecog.start(); } catch (e) {}
+    if (aiListening) { aiStopDictate(); } else { aiStartDictate(); }
   });
 
   $('btnRoleCandidate').addEventListener('click', function () { chooseRole('candidate'); });
