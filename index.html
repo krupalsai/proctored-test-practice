@@ -234,6 +234,10 @@
       <span class="chip">Your voice <span class="micbar"><span class="micfill" id="aiMicFill"></span></span></span>
       <span class="chip" id="aiRecStatus">Recording: starts with the interview</span>
     </div>
+    <div class="btnrow">
+      <button type="button" class="btn" id="btnSaveRecNowAI">Save recording now</button>
+      <a class="btn btn-primary hidden" id="recDownloadAI" download="candidate-session.webm">Save recording file</a>
+    </div>
     <video id="aiCam" class="mvideo" autoplay playsinline muted style="max-width:320px"></video>
     <p class="fine" id="aiListenStatus">The AI will ask the question out loud, then listen. Just speak — it knows when you are done.</p>
     <p class="fine" id="aiCmdHint">Voice commands: say <b>repeat</b> to hear the question again · <b>stop</b> to interrupt · <b>next question</b> to move on.</p>
@@ -271,6 +275,11 @@
       <button type="button" class="btn hidden" id="btnHearInt2">Tap to hear the interviewer</button>
     </div>
     <p class="fine" id="proctorLast">Proctor is watching: tab switches, focus loss, fullscreen exit, face, movement, shortcuts.</p>
+    <div class="btnrow">
+      <span class="chip" id="candRecStatus">Recording: starts with the test</span>
+      <button type="button" class="btn" id="btnSaveRecNowC">Save recording now</button>
+      <a class="btn btn-primary hidden" id="recDownloadC" download="candidate-session.webm">Save recording file</a>
+    </div>
     <p class="fine" id="candVoiceStatus2"></p>
     <div class="fsdemand hidden" id="fsDemand">
       <div><b>Fullscreen exited.</b> Real tools keep the test in fullscreen the whole time.</div>
@@ -300,6 +309,9 @@
       <p class="fine" style="margin-top:14px"><b>Routine camera snapshots</b>, taken every 60 seconds during the test (Mercer Mettl captures screen + camera snapshots on the same cadence):</p>
       <div class="snapstrip" id="snapStrip"></div>
     </div>
+    <h3>Session video (complete recording)</h3>
+    <p class="fine" id="recStatusC">The full session video (face + screen + voices) saves to this device's Downloads when the session ends. If the automatic download did not start, tap "Save recording file".</p>
+    <div class="btnrow"><a class="btn btn-primary hidden" id="recDownloadR" download="candidate-session.webm">Save recording file</a><button type="button" class="btn" id="btnSaveRecNowR">Save recording now</button></div>
     <div class="btnrow"><button type="button" class="btn btn-primary" id="btnAgain">Practice again</button><button type="button" class="btn" id="btnSaveReportC">Save report file</button></div>
   </div>
 
@@ -857,6 +869,7 @@
     startMonitors();
     startTimer();
     startAnalysis();
+    startRecording();
   }
 
   function startTimer() {
@@ -1349,6 +1362,7 @@
     $('fsDemand').classList.add('hidden');
     addLog('info', reason === 'You submitted' ? 'Test submitted. Capture stopped.' : reason + '. Capture stopped.');
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    stopRecording();
     stopStreams();
     if (role === 'ai') { endAI(reason); return; }
     showReport(reason);
@@ -1852,6 +1866,7 @@
   });
   // Browsers allow sound after any tap/click on the page: unlock both voices automatically.
   function unlockAudio() {
+    if (recAudioCtx && recAudioCtx.state === 'suspended') recAudioCtx.resume().catch(function () {});
     var a = $('intAudio');
     if (a && a.srcObject) a.play().catch(function () {});
     var cv = $('mCamVideo');
@@ -1861,6 +1876,31 @@
   document.addEventListener('keydown', unlockAudio);
   // ---- Session recording + report file (stored on this device, Downloads folder) ----
   var recOn = false, recRecorder = null, recChunks = [], recCanvas = null, recCtx2d = null, recAudioCtx = null, recDest = null, recDrawInt = null;
+  var recCamVid = null, recScrVid = null, recAudioAdded = {}, recStartedAt = 0, recBytes = 0, recLastChunkAt = 0, recPart = 0, recBlobUrl = null, recLastFileName = '', recWatchInt = null, recStopping = false;
+  function recSetStatus(msg) {
+    ['recStatus', 'recStatusC'].forEach(function (id) { var el = $(id); if (el) el.textContent = msg; });
+  }
+  function recSetChip(msg) {
+    ['recChip', 'candRecStatus', 'aiRecStatus'].forEach(function (id) { var el = $(id); if (el) el.textContent = msg; });
+  }
+  function recElapsed() {
+    var s = Math.max(0, Math.floor((Date.now() - recStartedAt) / 1000));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+  function recMB() { return (recBytes / 1048576).toFixed(1); }
+  function recSourceVideo(which) {
+    var v = which === 'cam' ? recCamVid : recScrVid;
+    if (!v) {
+      v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.autoplay = true;
+      v.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;left:0;top:0';
+      document.body.appendChild(v);
+      if (which === 'cam') recCamVid = v; else recScrVid = v;
+    }
+    var stream = which === 'cam' ? (camRemote || camStream) : (screenRemote || screenStream);
+    if (stream && v.srcObject !== stream) { v.srcObject = stream; v.play().catch(function () {}); }
+    return v;
+  }
   function drawCover(ctx, video, x, y, w, h) {
     if (!video || video.readyState < 2 || !video.videoWidth) { ctx.fillStyle = '#111'; ctx.fillRect(x, y, w, h); return; }
     var s = Math.max(w / video.videoWidth, h / video.videoHeight);
@@ -1876,72 +1916,132 @@
   }
   function recAddAudio(stream) {
     if (!recAudioCtx || !recDest || !stream || stream.getAudioTracks().length === 0) return;
-    try { recAudioCtx.createMediaStreamSource(stream).connect(recDest); } catch (e) {}
+    if (recAudioAdded[stream.id]) return;
+    try { recAudioCtx.createMediaStreamSource(stream).connect(recDest); recAudioAdded[stream.id] = true; } catch (e) {}
+  }
+  function recAddAllAudio() {
+    recAddAudio(camRemote || camStream);
+    recAddAudio(screenRemote || screenStream);
+    recAddAudio(intMicStream);
+    if (recAudioCtx && recAudioCtx.state === 'suspended') recAudioCtx.resume().catch(function () {});
+  }
+  function recFinishBlob(errNote) {
+    window.clearInterval(recDrawInt); window.clearInterval(recWatchInt);
+    if (recAudioCtx) recAudioCtx.close().catch(function () {});
+    recAudioCtx = null; recDest = null; recAudioAdded = {};
+    var mimeType = (recRecorder && recRecorder.mimeType) || 'video/webm';
+    var blob = new Blob(recChunks, { type: mimeType });
+    var ext = mimeType.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+    recPart += 1;
+    recLastFileName = 'candidate-session-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + (recPart > 1 ? '-part' + recPart : '') + '.' + ext;
+    if (recBlobUrl) URL.revokeObjectURL(recBlobUrl);
+    recBlobUrl = URL.createObjectURL(blob);
+    var dur = recElapsed();
+    var anchors = ['recDownload', 'recDownloadC', 'recDownloadAI', 'recDownloadR'];
+    var firstVisible = null;
+    anchors.forEach(function (id) {
+      var a = $(id); if (!a) return;
+      a.href = recBlobUrl; a.download = recLastFileName;
+      a.classList.remove('hidden');
+      if (!firstVisible && a.offsetParent !== null) firstVisible = a;
+    });
+    recSetChip('Recording: saved (' + dur + ', ' + recMB() + ' MB)');
+    if (blob.size > 0) {
+      recSetStatus('Complete session video ready: ' + dur + ' long, ' + recMB() + ' MB, saved as ' + recLastFileName + ' in this device\'s Downloads. If the download did not start, tap "Save recording file".' + (errNote ? ' Note: ' + errNote : ''));
+      addLog('info', 'Session video saved: ' + recLastFileName + ' (' + dur + ', ' + recMB() + ' MB).');
+      (firstVisible || $('recDownloadR') || $('recDownload')).click();
+    } else {
+      recSetStatus('Recording produced no video data this time (0 bytes). Keep the camera allowed and the tab visible, then try again — snapshots in the report are unaffected.');
+      addLog('flag', 'Session video was empty (0 bytes). Recording needs the camera stream live and the tab visible.');
+    }
+    recStopping = false;
   }
   function startRecording() {
-    if (recOn) return;
-    if (!camRemote && !screenRemote && !camStream) {
-      $('recStatus').textContent = 'Connect to the candidate first (or allow the camera on this device), then start recording.';
+    if (recOn || recStopping) return;
+    if (!window.MediaRecorder) {
+      recSetStatus('Recording is not supported in this browser. Use Chrome or Edge for the complete session video.');
+      recSetChip('Recording: not supported in this browser');
+      return;
+    }
+    if (!camRemote && !screenRemote && !camStream && !screenStream) {
+      recSetStatus('Connect to the candidate first (or allow the camera on this device), then recording starts.');
       return;
     }
     recCanvas = document.createElement('canvas');
     recCanvas.width = 1280; recCanvas.height = 720;
     recCtx2d = recCanvas.getContext('2d');
     recDrawInt = window.setInterval(function () {
-      var camEl = $('mCamVideo').srcObject ? $('mCamVideo') : $('cam');
-      var scrEl = $('mScreenVideo');
-      if (!scrEl.srcObject && screenStream) { scrEl.srcObject = screenStream; scrEl.play().catch(function () {}); }
-      drawCover(recCtx2d, camEl, 0, 0, 640, 720);
-      drawContain(recCtx2d, scrEl, 640, 0, 640, 720);
+      recAddAllAudio();
+      drawCover(recCtx2d, recSourceVideo('cam'), 0, 0, 640, 720);
+      drawContain(recCtx2d, recSourceVideo('screen'), 640, 0, 640, 720);
       recCtx2d.fillStyle = 'rgba(0,0,0,.55)';
       recCtx2d.fillRect(0, 692, 640, 28); recCtx2d.fillRect(640, 692, 640, 28);
       recCtx2d.fillStyle = '#fff'; recCtx2d.font = '16px sans-serif';
       recCtx2d.fillText('Candidate face', 12, 712);
       recCtx2d.fillText('Candidate screen', 652, 712);
+      recCtx2d.fillText('REC ' + recElapsed(), 1150, 712);
     }, 100);
     var tracks = recCanvas.captureStream(10).getVideoTracks();
     try {
       recAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
       recDest = recAudioCtx.createMediaStreamDestination();
-      recAddAudio(camRemote || camStream);
-      recAddAudio(intMicStream);
+      recAudioAdded = {};
+      recAddAllAudio();
       tracks = tracks.concat(recDest.stream.getAudioTracks());
     } catch (e) {}
     var mime = '';
-    ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].forEach(function (m) { if (!mime && window.MediaRecorder && MediaRecorder.isTypeSupported(m)) mime = m; });
+    ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].forEach(function (m) { if (!mime && MediaRecorder.isTypeSupported(m)) mime = m; });
     try {
-      recRecorder = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 1500000 } : undefined);
+      recRecorder = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 1500000, audioBitsPerSecond: 96000 } : undefined);
     } catch (e) {
-      $('recStatus').textContent = 'Recording is not supported in this browser. Use Chrome or Edge.';
+      recSetStatus('Recording could not start in this browser (' + (e && e.message ? e.message : 'unknown error') + '). Use Chrome or Edge.');
       window.clearInterval(recDrawInt);
       return;
     }
-    recChunks = [];
-    recRecorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) recChunks.push(ev.data); };
-    recRecorder.onstop = function () {
-      window.clearInterval(recDrawInt);
-      if (recAudioCtx) recAudioCtx.close().catch(function () {});
-      recAudioCtx = null; recDest = null;
-      var blob = new Blob(recChunks, { type: recRecorder.mimeType || 'video/webm' });
-      var ext = (recRecorder.mimeType || '').indexOf('mp4') >= 0 ? 'mp4' : 'webm';
-      var a = $('recDownload');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'candidate-session-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + ext;
-      a.classList.remove('hidden');
-      $('recChip').textContent = 'Recording: saved';
-      $('recStatus').textContent = 'Session recording saved (' + Math.round(blob.size / 1024) + ' KB) in this device\'s Downloads folder. If the download did not start, tap "Save recording file".';
-      a.click();
+    recChunks = []; recBytes = 0; recStartedAt = Date.now(); recLastChunkAt = Date.now();
+    recRecorder.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size) { recChunks.push(ev.data); recBytes += ev.data.size; recLastChunkAt = Date.now(); }
     };
+    recRecorder.onerror = function (ev) {
+      var note = 'recorder error (' + ((ev && ev.error && ev.error.name) || 'unknown') + ') — saving what was recorded so far.';
+      recOn = false;
+      recFinishBlob(note);
+    };
+    recRecorder.onstop = function () { recFinishBlob(''); };
     recRecorder.start(1000);
     recOn = true;
-    $('recChip').textContent = '● Recording automatically';
-    $('recStatus').textContent = 'Recording… candidate face + screen + both voices. The file saves by itself when the session ends.';
+    recWatchInt = window.setInterval(function () {
+      if (!recOn) return;
+      if (Date.now() - recLastChunkAt > 6000 && recRecorder && recRecorder.state === 'recording') {
+        try { recRecorder.requestData(); } catch (e) {}
+      }
+      recSetChip('● Recording ' + recElapsed() + ' · ' + recMB() + ' MB');
+      recSetStatus('Recording the complete session video (face + screen + voices) — ' + recElapsed() + ', ' + recMB() + ' MB so far. It saves by itself when the session ends; "Save recording now" saves this part early.');
+    }, 3000);
+    recSetChip('● Recording 00:00 · 0.0 MB');
+    recSetStatus('Recording the complete session video (face + screen + voices). It saves by itself when the session ends; "Save recording now" saves this part early.');
+    addLog('info', 'Session video recording started (face + screen + voices).');
   }
   function stopRecording() {
     if (!recOn || !recRecorder) return;
     recOn = false;
-    $('recChip').textContent = 'Recording: saving…';
-    try { recRecorder.stop(); } catch (e) {}
+    recStopping = true;
+    recSetChip('Recording: saving…');
+    try {
+      if (recRecorder.state === 'recording') recRecorder.requestData();
+      recRecorder.stop();
+    } catch (e) { recFinishBlob('stop failed, saved recorded chunks.'); }
+  }
+  function saveRecNow() {
+    if (recOn) {
+      stopRecording();
+      recSetStatus('Saving this part of the complete video… recording continues in a new part.');
+      window.setTimeout(function () { startRecording(); }, 1600);
+    } else if (camRemote || screenRemote || camStream || screenStream) {
+      startRecording();
+    } else {
+      recSetStatus('Allow the camera (or connect to the candidate) first — recording starts automatically with the session.');
+    }
   }
 
   function escHtml(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -1957,6 +2057,7 @@
       + '<p><b>Score:</b> ' + r.score + '/' + r.total + ' · <b>Started:</b> ' + escHtml(r.started) + ' · <b>Ended:</b> ' + escHtml(r.ended) + ' · <b>Time used:</b> ' + escHtml(r.timeUsed)
       + '<br><b>Violations:</b> ' + r.strikes + '/' + r.maxStrikes + ' · <b>Flags:</b> ' + r.flagCount + ' · <b>Integrity:</b> ' + escHtml(r.integrity)
       + '<br><b>Face visible:</b> ' + (r.facePct === null || r.facePct === undefined ? 'Not measured' : r.facePct + '% of checks') + ' · <b>Movement:</b> ' + escHtml(r.movement || 'Not measured') + '</p>'
+      + '<p><b>Complete session video:</b> ' + (recLastFileName ? escHtml(recLastFileName) + ' — saved separately in the same Downloads folder (face + screen + voices, full session). If you do not see it, reopen the practice page report and tap "Save recording file".' : 'No video file was produced this session — use Chrome/Edge with the camera allowed and the tab visible.') + '</p>'
       + (r.refPhoto ? '<h2>Candidate check-in photo</h2><img src="' + r.refPhoto + '" width="320">' : '')
       + '<h2>Flag summary</h2><ul>' + (flags || '<li>No flags</li>') + '</ul>'
       + '<h2>Answers</h2><table><tr><th>Question</th><th>Chosen</th><th>Result</th></tr>' + (r.answersDetail || []).map(function (a) { return '<tr><td>Q' + a.q + '</td><td>' + escHtml(a.chosen || '—') + '</td><td>' + (a.right ? 'Correct' : 'Correct answer: ' + escHtml(a.correct)) + '</td></tr>'; }).join('') + '</table>'
@@ -2017,16 +2118,8 @@
     };
   }
   $('btnSaveReportTop').addEventListener('click', function () { saveReportFile(buildPartialReport()); });
-  $('btnSaveRecNow').addEventListener('click', function () {
-    if (recOn) {
-      stopRecording();
-      $('recStatus').textContent = 'Saving this part of the recording… recording continues in a new part.';
-      window.setTimeout(function () { startRecording(); }, 1600);
-    } else if (camRemote || screenRemote || camStream) {
-      startRecording();
-    } else {
-      $('recStatus').textContent = 'Connect to the candidate first — recording starts automatically on connect.';
-    }
+  ['btnSaveRecNow', 'btnSaveRecNowC', 'btnSaveRecNowAI', 'btnSaveRecNowR'].forEach(function (id) {
+    var b = $(id); if (b) b.addEventListener('click', saveRecNow);
   });
 
   $('btnUnmute').addEventListener('click', function () {
@@ -2398,7 +2491,7 @@
     startMonitors();
     startAnalysis();
     startRecording();
-    $('aiRecStatus').textContent = 'Recording: on (saves automatically at the end)';
+    if (!recOn) $('aiRecStatus').textContent = 'Recording: could not start — allow camera, then tap "Save recording now"';
     var ac = $('aiCam');
     if (camStream) { ac.srcObject = camStream; ac.play().catch(function () {}); }
     $('aiAnswer').readOnly = !!aiSR();
@@ -2580,7 +2673,7 @@
         strip.appendChild(img);
       });
     }
-    addLog('info', 'AI interview report ready. Recording saved to Downloads.');
+    addLog('info', 'AI interview report ready. The complete session video saves to Downloads — check the "Session video" section below if the download did not start.');
     $('reportCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   $('btnRoleAI').addEventListener('click', function () { chooseRole('ai'); });
