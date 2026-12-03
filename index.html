@@ -179,6 +179,8 @@
       <button type="button" class="btn" id="btnPhoto" disabled>Capture reference photo</button>
     </div>
     <div class="err" id="camStatus"></div>
+    <p id="devDiag" class="fine"></p>
+    <p id="camPickWrap" class="hidden"><label>Camera to use: <select id="camPick"></select></label></p>
     <div class="err" id="screenStatus"></div>
     <div class="medrow">
       <div class="videowrap">
@@ -436,14 +438,62 @@
     return 'Camera/mic blocked: ' + e.name + ': ' + e.message;
   }
 
+  var camAttempted = false, camDeviceId = null;
+  function refreshDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (list) {
+      var cams = list.filter(function (d) { return d.kind === 'videoinput'; });
+      var mics = list.filter(function (d) { return d.kind === 'audioinput'; });
+      var el = $('devDiag');
+      if (cams.length === 0) {
+        el.textContent = 'Browser sees NO camera. Plug in the USB webcam (try another USB port), make sure Windows Settings → Privacy & security → Camera is ON, and close any other app using the camera. This page retries automatically when a camera appears.';
+      } else {
+        el.textContent = 'Browser sees ' + cams.length + ' camera(s), ' + mics.length + ' mic(s).' + (cams[0].label ? ' Cameras: ' + cams.map(function (c) { return c.label; }).join(' | ') : '');
+      }
+      var sel = $('camPick');
+      if (cams.length > 1 && cams[0].label) {
+        $('camPickWrap').classList.remove('hidden');
+        sel.innerHTML = '';
+        cams.forEach(function (c, i) {
+          var o = document.createElement('option');
+          o.value = c.deviceId;
+          o.textContent = c.label || ('Camera ' + (i + 1));
+          sel.appendChild(o);
+        });
+        if (camDeviceId) sel.value = camDeviceId;
+      } else {
+        $('camPickWrap').classList.add('hidden');
+      }
+    }).catch(function () {});
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', function () {
+      refreshDevices();
+      if (camAttempted && (!camStream || camStream.getVideoTracks().length === 0)) {
+        window.setTimeout(function () { startCamera(); }, 800);
+      }
+    });
+  }
+  $('camPick').addEventListener('change', function () {
+    camDeviceId = $('camPick').value;
+    if (camStream) camStream.getTracks().forEach(function (t) { t.stop(); });
+    camStream = null;
+    $('btnCam').disabled = false;
+    startCamera();
+  });
+
   function startCamera() {
+    camAttempted = true;
     $('camStatus').textContent = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       $('camStatus').textContent = 'Camera and mic are not available in this browser. Open this page in Chrome or Edge.';
       return Promise.resolve(false);
     }
     var md = navigator.mediaDevices;
-    return md.getUserMedia({ video: { facingMode: 'user' }, audio: { echoCancellation: true } })
+    var firstTry = camDeviceId
+      ? { video: { deviceId: { exact: camDeviceId } }, audio: { echoCancellation: true } }
+      : { video: { facingMode: 'user' }, audio: { echoCancellation: true } };
+    return md.getUserMedia(firstTry)
       .catch(function () { return md.getUserMedia({ video: true, audio: true }); })
       .catch(function () { return md.getUserMedia({ video: true }); })
       .catch(function () { return md.getUserMedia({ audio: true }); })
@@ -466,13 +516,23 @@
         });
         camOn = stream.getVideoTracks().length > 0;
         micOn = stream.getAudioTracks().length > 0;
+        if (camOn) {
+          var st = stream.getVideoTracks()[0].getSettings();
+          if (st && st.deviceId) camDeviceId = st.deviceId;
+        }
+        refreshDevices();
         if (micOn) setupMic(stream);
         if (camOn) {
           $('videoHint').classList.add('hidden');
           $('btnPhoto').disabled = false;
         }
-        $('btnCam').disabled = true;
-        $('btnCam').textContent = camOn && micOn ? 'Camera + mic on' : camOn ? 'Camera on, mic missing' : 'Mic on, camera missing';
+        if (camOn && micOn) {
+          $('btnCam').disabled = true;
+          $('btnCam').textContent = 'Camera + mic on';
+        } else {
+          $('btnCam').disabled = false;
+          $('btnCam').textContent = 'Retry camera + mic';
+        }
         if (camOn && micOn) addLog('ok', 'Camera and microphone are on');
         else if (camOn) addLog('flag', 'Camera is on but no microphone was found. Plug in the USB webcam or enable the laptop mic, then reload this page.');
         else addLog('flag', 'Microphone is on but no camera was found. Plug in the USB webcam, check Windows camera privacy is ON, then reload this page.');
@@ -1548,6 +1608,7 @@
 
   buildQuiz();
   updateChips();
+  refreshDevices();
 
   // Hidden self-test: append ?selftest=1 to the URL to auto-run every step (used for verification).
   if (/[?&]selftest=1/.test(location.search)) {
